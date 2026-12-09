@@ -1,0 +1,19 @@
+[
+  {"id":"aloo_gobi","name_en":"Aloo Gobi","name_hi":"आलू गोभी","course":"main","ingredients":{"potato":0.1,"cauliflower":0.08,"onion":0.03,"tomato":0.04,"oil":0.01},"tags":["veg"]},
+  {"id":"rajma","name_en":"Rajma","name_hi":"राजमा","course":"main","ingredients":{"rajma":0.06,"onion":0.04,"tomato":0.05,"oil":0.01},"tags":["veg","protein"]},
+  {"id":"chole","name_en":"Chole","name_hi":"छोले","course":"main","ingredients":{"chana":0.06,"onion":0.04,"tomato":0.05,"oil":0.01},"tags":["veg","protein","spicy"]},
+  {"id":"palak_paneer","name_en":"Palak Paneer","name_hi":"पालक पनीर","course":"main","ingredients":{"spinach":0.25,"paneer":50,"onion":0.02,"oil":0.01},"tags":["veg","protein"]},
+  {"id":"egg_curry","name_en":"Egg Curry","name_hi":"अंडा करी","course":"main","ingredients":{"eggs":2,"onion":0.04,"tomato":0.05,"oil":0.01},"tags":["egg","protein"]},
+  {"id":"chicken_curry","name_en":"Chicken Curry","name_hi":"चिकन करी","course":"main","ingredients":{"chicken":0.15,"onion":0.05,"tomato":0.05,"oil":0.015,"curd":30},"tags":["non_veg","protein","spicy"]},
+  {"id":"aloo_sabzi","name_en":"Aloo Sabzi","name_hi":"आलू की सब्ज़ी","course":"main","ingredients":{"potato":0.15,"tomato":0.04,"oil":0.01},"tags":["veg","vrat_ok"]},
+  {"id":"besan_kadhi","name_en":"Kadhi","name_hi":"कढ़ी","course":"main","ingredients":{"besan":0.02,"curd":100,"oil":0.01},"tags":["veg"]},
+  {"id":"toor_dal_tadka","name_en":"Dal Tadka","name_hi":"दाल तड़का","course":"side","ingredients":{"toor_dal":0.05,"onion":0.02,"tomato":0.02,"ghee":5},"tags":["veg","protein"]},
+  {"id":"moong_dal","name_en":"Moong Dal","name_hi":"मूंग दाल","course":"side","ingredients":{"moong_dal":0.05,"ghee":5},"tags":["veg","protein","light"]},
+  {"id":"raita","name_en":"Raita","name_hi":"रायता","course":"side","ingredients":{"curd":100},"tags":["veg","light","vrat_ok"]},
+  {"id":"papad_pickle","name_en":"Papad & Pickle","name_hi":"पापड़ अचार","course":"side","ingredients":{},"tags":["veg","high_salt","fried"]},
+  {"id":"kheer","name_en":"Kheer","name_hi":"खीर","course":"side","ingredients":{"milk":0.25,"rice":0.02,"sugar":0.03},"tags":["veg","added_sugar"]},
+  {"id":"roti","name_en":"Roti","name_hi":"रोटी","course":"staple","ingredients":{"atta":0.1},"tags":["veg"]},
+  {"id":"rice","name_en":"Rice","name_hi":"चावल","course":"staple","ingredients":{"rice":0.08},"tags":["veg"]},
+  {"id":"jeera_rice","name_en":"Jeera Rice","name_hi":"जीरा राइस","course":"staple","ingredients":{"rice":0.08,"ghee":5},"tags":["veg"]},
+  {"id":"puri","name_en":"Puri","name_hi":"पूरी","course":"staple","ingredients":{"atta":0.1,"oil":0.03},"tags":["veg","fried"]}
+]
