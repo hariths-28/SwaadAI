@@ -1,0 +1,16 @@
+# Add packages ONLY under your own section (PRD Section 17).
+
+# ---- P2 (engine/API) ----
+fastapi
+uvicorn[standard]
+sqlmodel
+pydantic>=2
+python-dotenv
+python-multipart
+httpx
+openai>=1.40
+pytest
+
+# ---- P3 (call/voice) ----
+
+# ---- P4 (tools/integrations) ----

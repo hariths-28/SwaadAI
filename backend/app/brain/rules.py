@@ -1,0 +1,6 @@
+"""Health rules as hard filters (PRD 9.2, 13.2). Pure.
+
+def allowed_dishes(dishes: list[Dish], members: list[dict], rules: list[dict], date: str) -> list[Dish]: ...
+def violations(menu: Menu, members: list[dict], rules: list[dict], date: str) -> list[str]: ...
+
+Owner: P4. Edit only if you are P4 (PRD Section 7.2)."""
