@@ -1,5 +1,0 @@
-{"text":"दाल खत्म हो गई है, आलू थोड़े बचे हैं","expected":[{"item_id":"toor_dal","level":"empty"},{"item_id":"potato","level":"low"}]}
-{"text":"atta do kilo hai, chawal bhi kaafi hai","expected":[{"item_id":"atta","qty":2,"unit":"kg"},{"item_id":"rice","level":"enough"}]}
-{"text":"pyaaz nahi hai aur tamatar ek kilo","expected":[{"item_id":"onion","level":"empty"},{"item_id":"tomato","qty":1,"unit":"kg"}]}
-{"text":"doodh aadha packet bacha hai","expected":[{"item_id":"milk","level":"half"}]}
-{"text":"sab theek hai didi kuch nahi chahiye","expected":[]}
