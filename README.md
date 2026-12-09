@@ -2,7 +2,7 @@
 
 An AI agent for Indian households with a cook. Every morning it calls the cook in Hindi/Hinglish, learns what's running low, offers 3 menus that respect every family member's health rules, and reorders groceries within family-set limits — or asks the family on WhatsApp when it isn't sure.
 
-IEEE-CS VIT Internal Hack · Track 1 (Agentic AI & AI Tooling). The PRD is the single source of truth.
+IEEE-CS VIT Internal Hack · Track 1 (Agentic AI & AI Tooling). **[docs/PRD.md](docs/PRD.md) is the single source of truth** — if you change a contract, update the PRD in the same pull request.
 
 ## Layout
 
