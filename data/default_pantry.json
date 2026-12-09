@@ -1,0 +1,23 @@
+[
+  {"item_id":"atta",       "qty":1.0,  "daily_use":0.5,  "confidence":0.9,  "last_confirmed":"2026-12-08"},
+  {"item_id":"rice",       "qty":4.0,  "daily_use":0.3,  "confidence":0.8,  "last_confirmed":"2026-12-07"},
+  {"item_id":"toor_dal",   "qty":0.2,  "daily_use":0.1,  "confidence":0.9,  "last_confirmed":"2026-12-08"},
+  {"item_id":"moong_dal",  "qty":0.8,  "daily_use":0.05, "confidence":0.7,  "last_confirmed":"2026-12-06"},
+  {"item_id":"rajma",      "qty":0.6,  "daily_use":0.03, "confidence":0.7,  "last_confirmed":"2026-12-05"},
+  {"item_id":"chana",      "qty":0.5,  "daily_use":0.03, "confidence":0.7,  "last_confirmed":"2026-12-05"},
+  {"item_id":"potato",     "qty":0.8,  "daily_use":0.3,  "confidence":0.5,  "last_confirmed":"2026-12-05"},
+  {"item_id":"onion",      "qty":1.5,  "daily_use":0.25, "confidence":0.6,  "last_confirmed":"2026-12-06"},
+  {"item_id":"tomato",     "qty":0.6,  "daily_use":0.25, "confidence":0.4,  "last_confirmed":"2026-12-05"},
+  {"item_id":"cauliflower","qty":1,    "daily_use":0.15, "confidence":0.6,  "last_confirmed":"2026-12-07"},
+  {"item_id":"spinach",    "qty":1,    "daily_use":0.15, "confidence":0.6,  "last_confirmed":"2026-12-07"},
+  {"item_id":"paneer",     "qty":200,  "daily_use":40,   "confidence":0.8,  "last_confirmed":"2026-12-08"},
+  {"item_id":"milk",       "qty":2.0,  "daily_use":1.0,  "confidence":0.9,  "last_confirmed":"2026-12-08"},
+  {"item_id":"curd",       "qty":400,  "daily_use":150,  "confidence":0.8,  "last_confirmed":"2026-12-08"},
+  {"item_id":"oil",        "qty":0.6,  "daily_use":0.05, "confidence":0.7,  "last_confirmed":"2026-12-04"},
+  {"item_id":"ghee",       "qty":300,  "daily_use":15,   "confidence":0.7,  "last_confirmed":"2026-12-04"},
+  {"item_id":"salt",       "qty":0.7,  "daily_use":0.02, "confidence":0.6,  "last_confirmed":"2026-12-01"},
+  {"item_id":"sugar",      "qty":0.8,  "daily_use":0.03, "confidence":0.6,  "last_confirmed":"2026-12-01"},
+  {"item_id":"besan",      "qty":0.5,  "daily_use":0.03, "confidence":0.6,  "last_confirmed":"2026-12-03"},
+  {"item_id":"eggs",       "qty":6,    "daily_use":2,    "confidence":0.8,  "last_confirmed":"2026-12-08"},
+  {"item_id":"chicken",    "qty":0,    "daily_use":0.1,  "confidence":0.9,  "last_confirmed":"2026-12-08"}
+]

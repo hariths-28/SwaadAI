@@ -1,0 +1,12 @@
+fastapi
+uvicorn[standard]
+sqlmodel
+httpx
+python-multipart
+python-dotenv
+apscheduler
+pydantic>=2
+pytest
+
+# Add the LLM SDK you pick (anthropic / openai / google-genai / ollama)
+# and gnani-vachana if you use Gnani's Python client. Tell Person 3 first.
