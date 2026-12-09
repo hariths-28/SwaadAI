@@ -1,3 +1,46 @@
-"""Tables agent_run, trace_event, eval_result (PRD 14.2).
+from datetime import datetime
+from sqlalchemy import Integer, String, Text, JSON, DateTime, Boolean
+from sqlalchemy.orm import Mapped, mapped_column
+from app.db import Base  # CONFIRM
 
-Owner: P2. Edit only if you are P2 (PRD Section 7.2)."""
+
+class AgentRun(Base):
+    __tablename__ = "agent_run"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    agent: Mapped[str] = mapped_column(String(10))               # "ops" | "call"
+    household_id: Mapped[int] = mapped_column(Integer, default=1)
+    parent_run_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    root_run_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    system_prompt: Mapped[str] = mapped_column(Text, default="")
+    goal: Mapped[str] = mapped_column(Text, default="")
+    ctx: Mapped[dict] = mapped_column(JSON, default=dict)         # ToolContext as dict
+    messages: Mapped[list] = mapped_column(JSON, default=list)    # OpenAI-format history
+    status: Mapped[str] = mapped_column(String(10), default="RUNNING")  # RUNNING|WAITING|DONE|FAILED
+    wait_for: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    pending_tool_call_id: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    step_count: Mapped[int] = mapped_column(Integer, default=0)
+    result: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class TraceEvent(Base):
+    __tablename__ = "trace_event"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    run_id: Mapped[int] = mapped_column(Integer, index=True)
+    root_run_id: Mapped[int] = mapped_column(Integer, index=True)
+    seq: Mapped[int] = mapped_column(Integer)                     # ordered within root run
+    kind: Mapped[str] = mapped_column(String(20))                 # TraceKind
+    name: Mapped[str] = mapped_column(String(80), default="")     # tool name, if any
+    data: Mapped[dict] = mapped_column(JSON, default=dict)
+    ts: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class EvalResult(Base):
+    __tablename__ = "eval_result"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    scenario: Mapped[str] = mapped_column(String(80))
+    passed: Mapped[bool] = mapped_column(Boolean, default=False)
+    details: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
