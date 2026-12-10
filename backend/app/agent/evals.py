@@ -241,22 +241,22 @@ def _handoff_call_id(root_run_id: int) -> int:
 
 def _handle_call(root_run_id: int, cook: dict, retry: bool) -> None:
     from app.call import call_agent
-    from app.call.cook_persona import CookPersona
     call_id = _handoff_call_id(root_run_id)
     if not (cook.get("retry_answers", True) if retry else cook.get("answers_call", True)):
         call_agent.mark_missed(call_id)
         return
+    from app.call.cook_persona import CookPersona            # only needed when the cook picks up
     persona = CookPersona(cook)
     resp = call_agent.answer(call_id)
     state = {"turn": 0, "menus_offered": False}
     for _ in range(MAX_CALL_TURNS):
         if resp.done:
             return
+        state["menus_offered"] = state["menus_offered"] or bool(resp.menus)   # before replying to THIS message
         text = persona.reply(resp.reply_text, state)
         if text is None:
             return
         state["turn"] += 1
-        state["menus_offered"] = state["menus_offered"] or bool(resp.menus)
         resp = call_agent.handle_turn(call_id, text)
 
 

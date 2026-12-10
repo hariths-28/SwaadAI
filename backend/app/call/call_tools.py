@@ -1,5 +1,301 @@
-"""Exports CALL_TOOLS (record_stock, get_uncertain_items, offer_menus, record_menu_choice, say,
-end_call) and OPS_CALL_TOOLS (start_cook_call; schedule_retry_call later), each a list[ToolSpec]
-(PRD 10.1 #8-9, 10.3). start_cook_call must work by the 15:45 stub checkpoint: P2's Ops agent needs it.
+"""Call tools (PRD 10.1 #8, 10.3). P2's registry imports the two lists below by name:
+
+    CALL_TOOLS      record_stock, get_uncertain_items, offer_menus, record_menu_choice, say, end_call
+    OPS_CALL_TOOLS  start_cook_call  (schedule_retry_call comes Thursday: not registered tonight)
+
+Each tool is fn(ctx: ToolContext, **args) -> dict. Success: {"ok": True, ...}. Normal failure:
+{"ok": False, "error": ...}. Guardrail refusals are raised as GuardrailBlock. Results stay short:
+the model reads them on every turn.
 
 Owner: P3. Edit only if you are P3 (PRD Section 7.2)."""
+from __future__ import annotations
+
+from datetime import date
+
+from app.brain import menus as menus_brain, pantry as pantry_brain, rules as rules_brain  # P4
+from app.call import call_agent, parse, phrases, store
+from app.contracts import GuardrailBlock, Menu, ToolContext, ToolSpec
+from app.db import repo  # P4
+
+MAX_FOCUS_ITEMS = 3
+MAX_CALLS_PER_DAY = call_agent.MAX_CALLS_PER_DAY
+MAX_QUESTIONS = 2
+MAX_PICK_ATTEMPTS = 2
+NOTE_MAX = 120
+SAY_MAX = 220
+END_MAX = 300
+NOTES_FOR_FAMILY_MAX = 400
+
+
+def _today(ctx: ToolContext) -> str:
+    return ctx.today or date.today().isoformat()
+
+
+def _call(ctx: ToolContext):
+    if ctx.call_id is None:
+        raise ValueError("This tool needs an active call (ctx.call_id is empty).")
+    return store.get_call(ctx.call_id)
+
+
+def _check_hindi(text: str, limit: int) -> str | None:
+    """Returns an error message, or None if the text is fine to speak."""
+    if not text:
+        return "Text is empty. Say something to the cook in Hindi."
+    if len(text) > limit:
+        return f"Too long ({len(text)} characters, max {limit}). Say it in 1-2 short sentences."
+    if not any("ऀ" <= ch <= "ॿ" for ch in text):
+        return "Speak Hindi in Devanagari script (for example: ठीक है, नोट कर लिया।)."
+    return None
+
+
+def _salutation(ctx: ToolContext) -> str:
+    return repo.get_household(ctx.household_id).get("cook_salutation", "didi")
+
+
+# =========================================================================== Ops agent tool
+
+def start_cook_call(ctx: ToolContext, focus_item_ids: list[str], note_for_cook: str | None = None) -> dict:
+    today = _today(ctx)
+    if store.count_calls_on(today, ctx.household_id) >= MAX_CALLS_PER_DAY:
+        raise GuardrailBlock("CALL_LIMIT", f"The cook was already called {MAX_CALLS_PER_DAY} times today. "
+                                           "Do not call again; plan with what you know or notify the family.")
+    meta = repo.get_items_meta()
+    ids, dropped = [], []
+    for item_id in focus_item_ids or []:
+        item_id = str(item_id).strip()
+        if item_id in meta and item_id not in ids:
+            ids.append(item_id)
+        elif item_id not in ids:
+            dropped.append(item_id)
+    ids = ids[:MAX_FOCUS_ITEMS]
+    note = (note_for_cook or "").strip()[:NOTE_MAX] or None
+
+    call_id = call_agent.create_call(ctx.root_run_id or ctx.run_id, ids, note, today)
+    store.trace_log(ctx.run_id, ctx.agent, "handoff", "start_cook_call",
+                    {"call_id": call_id, "focus_item_ids": ids,
+                     "focus_hi": [meta[i]["name_hi"] for i in ids], "note_for_cook": note})
+    result = {"ok": True, "call_id": call_id, "status": "RINGING", "focus_item_ids": ids}
+    if dropped:
+        result["dropped_unknown_items"] = dropped
+    return result
+
+
+START_COOK_CALL_PARAMS = {
+    "type": "object",
+    "properties": {
+        "focus_item_ids": {"type": "array", "items": {"type": "string"}, "maxItems": MAX_FOCUS_ITEMS,
+                           "description": "Canonical item ids to ask the cook about first, most important first."},
+        "note_for_cook": {"type": "string", "maxLength": NOTE_MAX,
+                          "description": "Optional short instruction for the call agent, in English."},
+    },
+    "required": ["focus_item_ids"],
+}
+
+
+# =========================================================================== Call agent tools
+
+def record_stock(ctx: ToolContext, cook_text: str) -> dict:
+    call = _call(ctx)
+    parsed = parse.parse_stock_detailed(cook_text)
+    meta = repo.get_items_meta()
+    if parsed.reports:
+        pantry = repo.get_pantry(ctx.household_id)
+        repo.save_pantry(pantry_brain.apply_reports(pantry, parsed.reports, _today(ctx)),
+                         source="cook", hid=ctx.household_id)
+        merged = {r["item_id"]: r for r in call.stock_reports_json}
+        merged.update({r.item_id: r.model_dump() for r in parsed.reports})
+        store.update_call(call.id, stock_reports_json=list(merged.values()))
+
+    result = {
+        "ok": True,
+        "updated": [{"item_id": r.item_id, "name_hi": meta.get(r.item_id, {}).get("name_hi", r.item_id),
+                     "qty": r.qty, "unit": r.unit, "level": r.level, "confidence": r.confidence}
+                    for r in parsed.reports],
+        "ignored": parsed.ignored,
+    }
+    if not parsed.reports:
+        result["note"] = "No stock recognised. Ask once more in simpler words, then move on."
+    return result
+
+
+def get_uncertain_items(ctx: ToolContext) -> dict:
+    call = _call(ctx)
+    if call.questions_asked >= MAX_QUESTIONS:
+        return {"ok": True, "items": [], "note": f"{MAX_QUESTIONS} questions already asked. Move on to menus."}
+
+    today = _today(ctx)
+    hid = ctx.household_id
+    pantry = repo.get_pantry(hid)
+    candidates = rules_brain.allowed_dishes(repo.get_dishes(), repo.get_members(hid), repo.get_rules(hid), today)
+    already = sorted({r["item_id"] for r in call.stock_reports_json})
+    ids = pantry_brain.pick_questions(pantry, candidates, already, max_q=MAX_QUESTIONS - call.questions_asked)
+    if not ids:
+        return {"ok": True, "items": []}
+
+    # The agent asks about the first item this turn, so that is one question used.
+    store.update_call(call.id, questions_asked=call.questions_asked + 1)
+    by_id = {p.item_id: p for p in pantry}
+    return {"ok": True, "items": [{"item_id": i, "name_hi": by_id[i].name_hi, "days_left": round(by_id[i].days_left, 1),
+                                   "confidence": round(by_id[i].confidence, 2)} for i in ids if i in by_id]}
+
+
+def offer_menus(ctx: ToolContext) -> dict:
+    call = _call(ctx)
+    today = _today(ctx)
+    hid = ctx.household_id
+    household, members, rules = repo.get_household(hid), repo.get_members(hid), repo.get_rules(hid)
+    menus = menus_brain.plan_menus(household, members, rules, repo.get_pantry(hid), repo.get_dishes(),
+                                   repo.get_history(3, hid), today, n=3)
+    # Defence in depth: plan_menus already filters by rules; never let an unsafe menu reach the cook.
+    safe = [m for m in menus if not rules_brain.violations(m, members, rules, today)]
+    if len(safe) < len(menus):
+        store.trace_log(ctx.run_id, ctx.agent, "error", "offer_menus",
+                        {"error": "plan_menus returned a menu that breaks a rule; it was removed"})
+    if not safe:
+        return {"ok": False, "error": "No safe menu could be planned today. Tell the cook the family will "
+                                      "decide the menu, then end the call."}
+
+    safe = [m.model_copy(update={"index": i}) for i, m in enumerate(safe, start=1)]
+    store.update_call(call.id, menus_json=[m.model_dump() for m in safe], chosen_menu_index=None)
+    names = [phrases.menu_hi(m.main.name_hi, m.side.name_hi, m.staple.name_hi) for m in safe]
+    result = {"ok": True,
+              "menus": [{"index": m.index, "main_hi": m.main.name_hi, "side_hi": m.side.name_hi,
+                         "staple_hi": m.staple.name_hi, "why": m.why} for m in safe]}
+    if len(safe) == 3:
+        result["read_out"] = phrases.say("menus", household.get("cook_salutation", "didi"),
+                                         m1=names[0], m2=names[1], m3=names[2])
+    return result
+
+
+def record_menu_choice(ctx: ToolContext, cook_text: str) -> dict:
+    call = _call(ctx)
+    menus = call_agent.menus_of(call)
+    if not menus:
+        return {"ok": False, "error": "Menus have not been offered yet. Call offer_menus first."}
+
+    choice = parse.parse_menu_choice(cook_text, menus)
+    attempts = call.pick_attempts + 1
+    store.update_call(call.id, pick_attempts=attempts, **({"chosen_menu_index": choice} if choice else {}))
+    if choice:
+        m = next(m for m in menus if m.index == choice)
+        return {"ok": True, "chosen_index": choice, "dish_hi": phrases.menu_hi(m.main.name_hi, m.side.name_hi,
+                                                                               m.staple.name_hi)}
+    note = ("Unclear. Ask once more in simpler words (एक, दो या तीन?)." if attempts < MAX_PICK_ATTEMPTS
+            else "Still unclear after 2 tries. End the call; menu 1 will be chosen automatically.")
+    return {"ok": True, "chosen_index": None, "dish_hi": None, "attempts": attempts, "note": note}
+
+
+def say(ctx: ToolContext, text_hi: str) -> dict:
+    call = _call(ctx)
+    text = (text_hi or "").strip()
+    error = _check_hindi(text, SAY_MAX)
+    if error:
+        return {"ok": False, "error": error}
+    if call.status in ("ENDED", "MISSED"):
+        return {"ok": False, "error": "The call has already ended."}
+    store.add_turn(call.id, "agent", text)
+    store.trace_log(ctx.run_id, ctx.agent, "say", "say", {"text": text, "call_id": call.id})
+    return {"ok": True}
+
+
+def end_call(ctx: ToolContext, text_hi: str, notes_for_family: str | None = None) -> dict:
+    call = _call(ctx)
+    if call.status in ("ENDED", "MISSED"):
+        return {"ok": False, "error": "The call has already ended."}
+    text = (text_hi or "").strip()
+    error = _check_hindi(text, END_MAX)
+    if error:
+        return {"ok": False, "error": error}
+
+    menus = call_agent.menus_of(call)
+    chosen = call.chosen_menu_index
+    if menus and not chosen:
+        if call.pick_attempts < MAX_PICK_ATTEMPTS:
+            raise GuardrailBlock("NO_MENU_CHOICE", "The cook has not picked a menu yet. Ask once more which "
+                                                   "one (एक, दो या तीन) before ending the call.")
+        chosen = menus[0].index  # 2 failed attempts: menu 1, and the cook must hear it
+        first = menus[0]
+        if first.main.name_hi not in text:
+            pick = phrases.say("default_pick", _salutation(ctx),
+                               m1=phrases.menu_hi(first.main.name_hi, first.side.name_hi, first.staple.name_hi))
+            text = f"{pick} {text}"
+
+    notes = (notes_for_family or "").strip()[:NOTES_FOR_FAMILY_MAX] or None
+    store.add_turn(call.id, "agent", text)
+    store.update_call(call.id, status="ENDED", ended_at=store.now_iso(), chosen_menu_index=chosen,
+                      notes_for_family=notes)
+    store.trace_log(ctx.run_id, ctx.agent, "say", "end_call", {"text": text, "call_id": call.id})
+
+    summary = call_agent.build_summary(call.id, "COMPLETED" if chosen else "ABANDONED")
+    if summary.chosen_menu:
+        try:
+            repo.add_history(_today(ctx), summary.chosen_menu, ctx.household_id)
+        except Exception as e:
+            store.trace_log(ctx.run_id, ctx.agent, "error", "add_history", {"error": str(e)})
+    call_agent.notify_ops(summary, log_run_id=ctx.run_id, log_agent=ctx.agent)
+
+    chosen_menu = summary.chosen_menu
+    return {"ok": True, "status": summary.status,
+            "summary": (f"Call ended. Menu {chosen}: {chosen_menu.main.name_en} + {chosen_menu.side.name_en} + "
+                        f"{chosen_menu.staple.name_en}." if chosen_menu else "Call ended without a menu choice.")}
+
+
+# =========================================================================== specs
+
+_COOK_TEXT = {"type": "object",
+              "properties": {"cook_text": {"type": "string", "description": "The cook's exact words."}},
+              "required": ["cook_text"]}
+
+CALL_TOOLS: list[ToolSpec] = [
+    ToolSpec(
+        name="record_stock",
+        description="Record what the cook said about groceries (what is finished, low, or how much is left). "
+                    "Pass the cook's exact words. Only known pantry items are recorded; anything else, and any "
+                    "request to order something, is ignored.",
+        parameters=_COOK_TEXT, fn=record_stock, kind="act", agents=("call",), owner="P3"),
+    ToolSpec(
+        name="get_uncertain_items",
+        description="Items we are unsure about that matter for the next few days. If it returns items, ask the "
+                    "cook about the FIRST one only. Returns [] once 2 questions were asked on this call.",
+        parameters={"type": "object", "properties": {}}, fn=get_uncertain_items, kind="read",
+        agents=("call",), owner="P3"),
+    ToolSpec(
+        name="offer_menus",
+        description="Get today's 3 menu options. They are already safe for every family member. Read them out "
+                    "briefly (एक: …, दो: …, तीन: …) and ask which one the cook will make.",
+        parameters={"type": "object", "properties": {}}, fn=offer_menus, kind="act", agents=("call",), owner="P3"),
+    ToolSpec(
+        name="record_menu_choice",
+        description="Record which menu the cook picked. Pass the cook's exact words. Returns chosen_index null "
+                    "if unclear; then ask once more in simpler words.",
+        parameters=_COOK_TEXT, fn=record_menu_choice, kind="act", agents=("call",), owner="P3"),
+    ToolSpec(
+        name="say",
+        description="Say one short reply to the cook (max 2 sentences, Hindi in Devanagari) and wait for their "
+                    "answer. Every turn ends with exactly one say or end_call.",
+        parameters={"type": "object",
+                    "properties": {"text_hi": {"type": "string", "maxLength": SAY_MAX,
+                                               "description": "What to say, in Hindi (Devanagari)."}},
+                    "required": ["text_hi"]},
+        fn=say, kind="terminal", agents=("call",), owner="P3"),
+    ToolSpec(
+        name="end_call",
+        description="End the call: confirm the chosen dish in one sentence and thank the cook (Hindi, Devanagari). "
+                    "Put anything the family should know (leave, guests, a kitchen problem) in notes_for_family, "
+                    "in English. Blocked if menus were offered but the cook has not picked one yet.",
+        parameters={"type": "object",
+                    "properties": {"text_hi": {"type": "string", "maxLength": END_MAX},
+                                   "notes_for_family": {"type": "string", "maxLength": NOTES_FOR_FAMILY_MAX}},
+                    "required": ["text_hi"]},
+        fn=end_call, kind="terminal", agents=("call",), owner="P3"),
+]
+
+OPS_CALL_TOOLS: list[ToolSpec] = [
+    ToolSpec(
+        name="start_cook_call",
+        description="Phone the cook. The call agent greets them, records what is running low, asks about at most "
+                    "2 uncertain items, and gets today's menu choice. Your run pauses until the call ends, then "
+                    "resumes with the call summary. Max 2 calls per day.",
+        parameters=START_COOK_CALL_PARAMS, fn=start_cook_call, kind="wait", agents=("ops",), owner="P3",
+        wait_for="call"),
+]

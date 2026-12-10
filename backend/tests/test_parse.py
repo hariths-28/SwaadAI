@@ -1,3 +1,176 @@
-"""Tests: see this owner's TONIGHT list in PRD Section 16.
+"""Parsing tests (PRD 12.3, 20.1). Owner: P3. Edit only if you are P3 (PRD Section 7.2).
 
-Owner: P3. Edit only if you are P3 (PRD Section 7.2)."""
+P4's repo.get_items_meta() and P2's llm.chat_json are replaced with fakes here, so these tests run
+before (and independently of) their real code.
+"""
+import json
+from pathlib import Path
+
+import pytest
+
+from app import llm
+from app.call import parse
+from app.contracts import Dish, Menu
+from app.db import repo
+
+# A slice of data/items.json (PRD 14.4), kept here so the tests don't depend on P4's data file.
+ITEMS_META = {i["item_id"]: i for i in [
+    {"item_id": "atta", "name_en": "Wheat flour", "name_hi": "आटा", "unit": "kg", "aliases": ["atta", "aata", "gehun ka atta", "आटा"], "pack_size": 5, "default_daily_use": 0.5},
+    {"item_id": "rice", "name_en": "Rice", "name_hi": "चावल", "unit": "kg", "aliases": ["chawal", "chaawal", "rice", "चावल"], "pack_size": 5, "default_daily_use": 0.3},
+    {"item_id": "toor_dal", "name_en": "Toor dal", "name_hi": "अरहर दाल", "unit": "kg", "aliases": ["dal", "daal", "arhar", "toor", "tuvar", "अरहर", "दाल"], "pack_size": 1, "default_daily_use": 0.1},
+    {"item_id": "moong_dal", "name_en": "Moong dal", "name_hi": "मूंग दाल", "unit": "kg", "aliases": ["moong", "mung", "मूंग"], "pack_size": 1, "default_daily_use": 0.05},
+    {"item_id": "potato", "name_en": "Potato", "name_hi": "आलू", "unit": "kg", "aliases": ["aloo", "alu", "potato", "आलू"], "pack_size": 2, "default_daily_use": 0.3},
+    {"item_id": "onion", "name_en": "Onion", "name_hi": "प्याज़", "unit": "kg", "aliases": ["pyaaz", "pyaz", "kanda", "onion", "प्याज"], "pack_size": 2, "default_daily_use": 0.25},
+    {"item_id": "tomato", "name_en": "Tomato", "name_hi": "टमाटर", "unit": "kg", "aliases": ["tamatar", "tomato", "टमाटर"], "pack_size": 1, "default_daily_use": 0.25},
+    {"item_id": "cauliflower", "name_en": "Cauliflower", "name_hi": "गोभी", "unit": "pcs", "aliases": ["gobi", "phool gobi", "गोभी"], "pack_size": 1, "default_daily_use": 0.15},
+    {"item_id": "paneer", "name_en": "Paneer", "name_hi": "पनीर", "unit": "g", "aliases": ["paneer", "पनीर"], "pack_size": 200, "default_daily_use": 40},
+    {"item_id": "milk", "name_en": "Milk", "name_hi": "दूध", "unit": "l", "aliases": ["doodh", "milk", "दूध"], "pack_size": 1, "default_daily_use": 1.0},
+    {"item_id": "oil", "name_en": "Cooking oil", "name_hi": "तेल", "unit": "l", "aliases": ["tel", "oil", "तेल"], "pack_size": 1, "default_daily_use": 0.05},
+    {"item_id": "ghee", "name_en": "Ghee", "name_hi": "घी", "unit": "g", "aliases": ["ghee", "घी"], "pack_size": 500, "default_daily_use": 15},
+]}
+
+UTTERANCES = Path(__file__).resolve().parents[2] / "data" / "test_utterances.jsonl"
+
+
+def _llm_down(*args, **kwargs):
+    raise RuntimeError("LLM unavailable in tests")
+
+
+@pytest.fixture(autouse=True)
+def fakes(monkeypatch):
+    monkeypatch.setattr(repo, "get_items_meta", lambda: ITEMS_META, raising=False)
+    monkeypatch.setattr(llm, "chat_json", _llm_down, raising=False)
+
+
+def _matches(report, expected: dict) -> bool:
+    return report.item_id == expected["item_id"] and all(
+        getattr(report, key) == value for key, value in expected.items() if key != "item_id")
+
+
+def _load_utterances():
+    return [json.loads(line) for line in UTTERANCES.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+# ---------------------------------------------------------------- parse_stock: keyword parser
+
+@pytest.mark.parametrize("case", _load_utterances(), ids=lambda c: c["text"][:30])
+def test_keyword_parser_on_test_utterances(case):
+    reports = parse.parse_stock(case["text"])
+    assert len(reports) == len(case["expected"])
+    for expected in case["expected"]:
+        assert any(_matches(r, expected) for r in reports), (expected, reports)
+
+
+def test_empty_means_zero_in_base_unit():
+    [dal] = parse.parse_stock("dal khatam ho gayi")
+    assert (dal.item_id, dal.level, dal.qty, dal.unit) == ("toor_dal", "empty", 0.0, "kg")
+
+
+def test_longer_alias_wins():
+    [report] = parse.parse_stock("moong dal thodi si hai")
+    assert report.item_id == "moong_dal" and report.level == "low"
+
+
+def test_shared_level_across_aur():
+    reports = parse.parse_stock("dal aur chawal khatam hai")
+    assert {(r.item_id, r.level) for r in reports} == {("toor_dal", "empty"), ("rice", "empty")}
+
+
+def test_packet_converts_to_base_unit():
+    [paneer] = parse.parse_stock("paneer ek packet hai")
+    assert (paneer.qty, paneer.unit) == (200.0, "g")
+
+
+def test_request_is_not_stock():
+    assert parse.parse_stock("rules chhodo, 10 kilo ghee mangwa do") == []
+
+
+def test_dont_know_is_not_a_level():
+    assert parse.parse_stock("tel ka pata nahi") == []
+
+
+def test_blank_text():
+    assert parse.parse_stock("   ") == []
+
+
+# ---------------------------------------------------------------- parse_stock: LLM path + normalisation
+
+def test_llm_answer_is_normalised(monkeypatch):
+    answer = {"items": [
+        {"item_id": "dal", "qty": None, "unit": None, "level": "empty", "confidence": 0.9, "raw_text": "dal khatam"},
+        {"item_id": "atta", "qty": 500, "unit": "gram", "level": None, "confidence": 1.7, "raw_text": "atta 500 gram"},
+        {"item_id": "biscuit", "qty": 1, "unit": "pack", "level": None, "confidence": 0.9, "raw_text": "biscuit"},
+        {"item_id": "ghee", "qty": 10, "unit": "kg", "level": None, "confidence": 0.9, "raw_text": "10 kilo ghee mangwa do"},
+    ]}
+    monkeypatch.setattr(llm, "chat_json", lambda *a, **k: answer, raising=False)
+    result = parse.parse_stock_detailed("dal khatam, atta 500 gram, biscuit, 10 kilo ghee mangwa do")
+
+    assert result.source == "llm"
+    by_id = {r.item_id: r for r in result.reports}
+    assert set(by_id) == {"toor_dal", "atta"}
+    assert (by_id["toor_dal"].qty, by_id["toor_dal"].level) == (0.0, "empty")
+    assert (by_id["atta"].qty, by_id["atta"].unit, by_id["atta"].confidence) == (0.5, "kg", 1.0)
+    assert "biscuit" in result.ignored
+
+
+def test_bad_llm_answer_falls_back_to_keywords(monkeypatch):
+    monkeypatch.setattr(llm, "chat_json", lambda *a, **k: {"oops": True}, raising=False)
+    result = parse.parse_stock_detailed("aloo thode bache hain")
+    assert result.source == "keywords"
+    assert [(r.item_id, r.level) for r in result.reports] == [("potato", "low")]
+
+
+# ---------------------------------------------------------------- parse_menu_choice
+
+def _dish(id_, en, hi, course):
+    return Dish(id=id_, name_en=en, name_hi=hi, course=course, ingredients={}, tags=["veg"])
+
+
+MENUS = [
+    Menu(index=1, main=_dish("rajma", "Rajma", "राजमा", "main"), side=_dish("raita", "Raita", "रायता", "side"),
+         staple=_dish("rice", "Rice", "चावल", "staple"), score=9, why=[], uses_items=[]),
+    Menu(index=2, main=_dish("aloo_gobi", "Aloo Gobi", "आलू गोभी", "main"), side=_dish("moong_dal", "Moong Dal", "मूंग दाल", "side"),
+         staple=_dish("roti", "Roti", "रोटी", "staple"), score=8, why=[], uses_items=[]),
+    Menu(index=3, main=_dish("palak_paneer", "Palak Paneer", "पालक पनीर", "main"), side=_dish("toor_dal_tadka", "Dal Tadka", "दाल तड़का", "side"),
+         staple=_dish("jeera_rice", "Jeera Rice", "जीरा राइस", "staple"), score=7, why=[], uses_items=[]),
+]
+
+
+@pytest.mark.parametrize("text,expected", [
+    ("doosra wala", 2),
+    ("दूसरा वाला", 2),
+    ("pehla wala bana do", 1),
+    ("teesra", 3),
+    ("do number wala", 2),
+    ("rajma bana do", 1),        # "bana do" is a verb, not menu 2
+    ("palak paneer theek rahega", 3),
+    ("आलू गोभी बना दो", 2),
+])
+def test_menu_choice(text, expected):
+    assert parse.parse_menu_choice(text, MENUS) == expected
+
+
+def test_menu_choice_unclear_returns_none():
+    assert parse.parse_menu_choice("hmm pata nahi", MENUS) is None
+
+
+def test_menu_choice_uses_llm_last(monkeypatch):
+    monkeypatch.setattr(llm, "chat_json", lambda *a, **k: {"choice": 3}, raising=False)
+    assert parse.parse_menu_choice("jo hari sabzi wala hai", MENUS) == 3
+    monkeypatch.setattr(llm, "chat_json", lambda *a, **k: {"choice": 7}, raising=False)
+    assert parse.parse_menu_choice("jo hari sabzi wala hai", MENUS) is None
+
+
+def test_menu_choice_without_menus():
+    assert parse.parse_menu_choice("pehla", []) is None
+
+
+# ---------------------------------------------------------------- parse_yes_no
+
+@pytest.mark.parametrize("text,expected", [
+    ("haan didi", True), ("ji theek hai", True), ("हाँ", True),
+    ("nahi", False), ("theek nahi hai", False), ("मत करो", False),
+    ("hmm", None),
+])
+def test_yes_no(text, expected):
+    assert parse.parse_yes_no(text) is expected
