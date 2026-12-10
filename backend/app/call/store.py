@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import logging
 from contextlib import contextmanager
+from datetime import datetime
 
+from sqlalchemy import update
 from sqlmodel import Session, func, select
 
 from app import trace
@@ -62,6 +64,31 @@ def update_call(call_id: int, **fields) -> Call:
         return call
 
 
+def now_precise() -> str:
+    """Timestamp with microseconds. Used as a ring token: a timer only acts on the exact ring it started."""
+    return datetime.now().isoformat(timespec="microseconds")
+
+
+def transition_call(call_id: int, from_statuses: set[str], match_started_at: str | None = None,
+                    **fields) -> bool:
+    """Atomically change a call only if it is still in one of `from_statuses` (and, if given, still has
+    started_at == match_started_at). Returns False if someone else got there first, e.g. the cook
+    answered just as the ringing timer fired."""
+    stmt = update(Call).where(Call.id == call_id, Call.status.in_(sorted(from_statuses)))
+    if match_started_at is not None:
+        stmt = stmt.where(Call.started_at == match_started_at)
+    with session() as s:
+        result = s.execute(stmt.values(**fields))
+        s.commit()
+        return result.rowcount == 1
+
+
+def calls_on(date: str, household_id: int = 1) -> list[Call]:
+    with session() as s:
+        return list(s.exec(select(Call).where(Call.household_id == household_id, Call.date == date)
+                           .order_by(Call.id)).all())
+
+
 def latest_call(household_id: int = 1) -> Call | None:
     with session() as s:
         return s.exec(select(Call).where(Call.household_id == household_id)
@@ -106,5 +133,5 @@ def trace_log(run_id: int | None, agent: str, kind: str, name: str | None = None
         log.warning("trace.log failed (%s): %s %s %s", e, agent, kind, name)
 
 
-__all__ = ["CallNotFound", "CallStateError", "now_iso", "create_call", "get_call", "update_call",
-           "latest_call", "count_calls_on", "add_turn", "get_turns", "count_turns", "trace_log"]
+__all__ = ["CallNotFound", "CallStateError", "now_iso", "now_precise", "create_call", "get_call", "update_call",
+           "transition_call", "calls_on", "latest_call", "count_calls_on", "add_turn", "get_turns", "count_turns", "trace_log"]
