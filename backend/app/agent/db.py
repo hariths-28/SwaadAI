@@ -1,37 +1,38 @@
-"""P2's own engine/session for the agent tables (agent_run, trace_event, eval_result).
+"""Agent tables (agent_run, trace_event, eval_result) on P4's shared engine and metadata.
 
-Same SQLite file as P4's domain tables (settings.database_url), WAL mode so background threads can write.
-If P4 later exposes a shared Base/SessionLocal, change the two imports in agent/models.py and agent/store.py.
+P4's create_all()/drop_all() (app/db/session.py) build the whole schema from SQLModel.metadata after
+importing every models module, so Base below uses that same metadata: one engine, one reset path.
 """
-from sqlalchemy import create_engine, event
-from sqlalchemy.orm import DeclarativeBase, sessionmaker
+from sqlalchemy.orm import DeclarativeBase, Session
+from sqlmodel import SQLModel
 
-from app.config import settings
-
-engine = create_engine(settings.database_url, connect_args={"check_same_thread": False})
+from app.db import session as _db_session
 
 
-@event.listens_for(engine, "connect")
-def _sqlite_pragmas(dbapi_conn, _):
-    cur = dbapi_conn.cursor()
-    cur.execute("PRAGMA journal_mode=WAL")
-    cur.execute("PRAGMA busy_timeout=5000")
-    cur.close()
+def _engine():
+    """Looked up on every call, so tests that swap app.db.session.engine for a temp DB also reach us."""
+    return _db_session.engine
 
 
-SessionLocal = sessionmaker(engine, expire_on_commit=False)
+def SessionLocal() -> Session:
+    return Session(_engine(), expire_on_commit=False)
 
 
 class Base(DeclarativeBase):
-    pass
+    metadata = SQLModel.metadata
+
+
+def _agent_tables():
+    from app.agent import models
+    return [models.AgentRun.__table__, models.TraceEvent.__table__, models.EvalResult.__table__]
 
 
 def create_agent_tables() -> None:
-    import app.agent.models  # noqa: F401  (registers tables)
-    Base.metadata.create_all(engine)
+    Base.metadata.create_all(_engine(), tables=_agent_tables())
 
 
 def reset_agent_tables() -> None:
-    import app.agent.models  # noqa: F401
-    Base.metadata.drop_all(engine)
-    Base.metadata.create_all(engine)
+    """Empty only the agent tables (runs, trace, eval rows); the household data stays."""
+    tables = _agent_tables()
+    Base.metadata.drop_all(_engine(), tables=tables)
+    Base.metadata.create_all(_engine(), tables=tables)
