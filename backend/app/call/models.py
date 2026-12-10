@@ -35,6 +35,7 @@ class Call(SQLModel, table=True):
     pick_attempts: int = 0
     stock_reports_json: list[dict] = Field(default_factory=list, sa_column=Column(JSON))
     notes_for_family: Optional[str] = None
+    fallback: bool = False                                         # U6: the fixed script took over this call
     started_at: Optional[str] = None                               # when it started ringing (microseconds)
     ended_at: Optional[str] = None
 

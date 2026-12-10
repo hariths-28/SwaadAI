@@ -36,7 +36,11 @@ def _today(ctx: ToolContext) -> str:
 def _call(ctx: ToolContext):
     if ctx.call_id is None:
         raise ValueError("This tool needs an active call (ctx.call_id is empty).")
-    return store.get_call(ctx.call_id)
+    call = store.get_call(ctx.call_id)
+    if call.fallback:
+        # A slow agent run that finishes after the fallback script took over must not talk over it.
+        raise ValueError("This call was handed to the fallback script. Stop; do not call more tools.")
+    return call
 
 
 def _check_hindi(text: str, limit: int) -> str | None:
@@ -138,17 +142,76 @@ SCHEDULE_RETRY_CALL_PARAMS = {
 
 # =========================================================================== Call agent tools
 
-def record_stock(ctx: ToolContext, cook_text: str) -> dict:
-    call = _call(ctx)
+# --- steps shared by the tools below and by fallback_script.py ---------------------------
+
+def save_stock(call, cook_text: str, hid: int, today: str) -> parse.ParseResult:
+    """Parse what the cook said, update the pantry and remember the reports on the call row."""
     parsed = parse.parse_stock_detailed(cook_text)
-    meta = repo.get_items_meta()
     if parsed.reports:
-        pantry = repo.get_pantry(ctx.household_id)
-        repo.save_pantry(pantry_brain.apply_reports(pantry, parsed.reports, _today(ctx)),
-                         source="cook", hid=ctx.household_id)
+        pantry = repo.get_pantry(hid)
+        repo.save_pantry(pantry_brain.apply_reports(pantry, parsed.reports, today), source="cook", hid=hid)
         merged = {r["item_id"]: r for r in call.stock_reports_json}
         merged.update({r.item_id: r.model_dump() for r in parsed.reports})
         store.update_call(call.id, stock_reports_json=list(merged.values()))
+    return parsed
+
+
+def uncertain_items(call, hid: int, today: str, max_q: int) -> list:
+    """Pantry items worth asking about (P4's pick_questions), minus what the cook already reported."""
+    pantry = repo.get_pantry(hid)
+    candidates = rules_brain.allowed_dishes(repo.get_dishes(), repo.get_members(hid), repo.get_rules(hid), today)
+    already = sorted({r["item_id"] for r in call.stock_reports_json})
+    ids = pantry_brain.pick_questions(pantry, candidates, already, max_q=max_q)
+    by_id = {p.item_id: p for p in pantry}
+    return [by_id[i] for i in ids if i in by_id]
+
+
+def plan_safe_menus(call_id: int, hid: int, today: str, log_run_id: int | None, agent: str) -> list[Menu]:
+    """Up to 3 menus from P4's planner, re-checked against every rule, stored on the call row."""
+    household, members, rules = repo.get_household(hid), repo.get_members(hid), repo.get_rules(hid)
+    menus = menus_brain.plan_menus(household, members, rules, repo.get_pantry(hid), repo.get_dishes(),
+                                   repo.get_history(3, hid), today, n=3)
+    # Defence in depth: plan_menus already filters by rules; never let an unsafe menu reach the cook.
+    safe = [m for m in menus if not rules_brain.violations(m, members, rules, today)]
+    if len(safe) < len(menus):
+        store.trace_log(log_run_id, agent, "error", "offer_menus",
+                        {"error": "plan_menus returned a menu that breaks a rule; it was removed"})
+    safe = [m.model_copy(update={"index": i}) for i, m in enumerate(safe, start=1)]
+    if safe:
+        store.update_call(call_id, menus_json=[m.model_dump() for m in safe], chosen_menu_index=None)
+    return safe
+
+
+def menus_read_out(menus: list[Menu], salutation: str) -> str | None:
+    if len(menus) != 3:
+        return None
+    names = [phrases.menu_hi(m.main.name_hi, m.side.name_hi, m.staple.name_hi) for m in menus]
+    return phrases.say("menus", salutation, m1=names[0], m2=names[1], m3=names[2])
+
+
+def complete_call(call, text: str, chosen: int | None, notes: str | None, hid: int, today: str,
+                  log_run_id: int | None, agent: str):
+    """Say the last line, end the call, record the menu, and hand the summary back to the Ops agent."""
+    store.add_turn(call.id, "agent", text)
+    store.update_call(call.id, status="ENDED", ended_at=store.now_iso(), chosen_menu_index=chosen,
+                      notes_for_family=notes)
+    store.trace_log(log_run_id, agent, "say", "end_call", {"text": text, "call_id": call.id})
+    summary = call_agent.build_summary(call.id, "COMPLETED" if chosen else "ABANDONED")
+    if summary.chosen_menu:
+        try:
+            repo.add_history(today, summary.chosen_menu, hid)
+        except Exception as e:
+            store.trace_log(log_run_id, agent, "error", "add_history", {"error": str(e)})
+    call_agent.notify_ops(summary, log_run_id=log_run_id, log_agent=agent)
+    return summary
+
+
+# --- the six tools -----------------------------------------------------------------------
+
+def record_stock(ctx: ToolContext, cook_text: str) -> dict:
+    call = _call(ctx)
+    parsed = save_stock(call, cook_text, ctx.household_id, _today(ctx))
+    meta = repo.get_items_meta()
 
     result = {
         "ok": True,
@@ -167,47 +230,28 @@ def get_uncertain_items(ctx: ToolContext) -> dict:
     if call.questions_asked >= MAX_QUESTIONS:
         return {"ok": True, "items": [], "note": f"{MAX_QUESTIONS} questions already asked. Move on to menus."}
 
-    today = _today(ctx)
-    hid = ctx.household_id
-    pantry = repo.get_pantry(hid)
-    candidates = rules_brain.allowed_dishes(repo.get_dishes(), repo.get_members(hid), repo.get_rules(hid), today)
-    already = sorted({r["item_id"] for r in call.stock_reports_json})
-    ids = pantry_brain.pick_questions(pantry, candidates, already, max_q=MAX_QUESTIONS - call.questions_asked)
-    if not ids:
+    items = uncertain_items(call, ctx.household_id, _today(ctx), MAX_QUESTIONS - call.questions_asked)
+    if not items:
         return {"ok": True, "items": []}
 
     # The agent asks about the first item this turn, so that is one question used.
     store.update_call(call.id, questions_asked=call.questions_asked + 1)
-    by_id = {p.item_id: p for p in pantry}
-    return {"ok": True, "items": [{"item_id": i, "name_hi": by_id[i].name_hi, "days_left": round(by_id[i].days_left, 1),
-                                   "confidence": round(by_id[i].confidence, 2)} for i in ids if i in by_id]}
+    return {"ok": True, "items": [{"item_id": p.item_id, "name_hi": p.name_hi, "days_left": round(p.days_left, 1),
+                                   "confidence": round(p.confidence, 2)} for p in items]}
 
 
 def offer_menus(ctx: ToolContext) -> dict:
     call = _call(ctx)
-    today = _today(ctx)
-    hid = ctx.household_id
-    household, members, rules = repo.get_household(hid), repo.get_members(hid), repo.get_rules(hid)
-    menus = menus_brain.plan_menus(household, members, rules, repo.get_pantry(hid), repo.get_dishes(),
-                                   repo.get_history(3, hid), today, n=3)
-    # Defence in depth: plan_menus already filters by rules; never let an unsafe menu reach the cook.
-    safe = [m for m in menus if not rules_brain.violations(m, members, rules, today)]
-    if len(safe) < len(menus):
-        store.trace_log(ctx.run_id, ctx.agent, "error", "offer_menus",
-                        {"error": "plan_menus returned a menu that breaks a rule; it was removed"})
+    safe = plan_safe_menus(call.id, ctx.household_id, _today(ctx), ctx.run_id, ctx.agent)
     if not safe:
         return {"ok": False, "error": "No safe menu could be planned today. Tell the cook the family will "
                                       "decide the menu, then end the call."}
-
-    safe = [m.model_copy(update={"index": i}) for i, m in enumerate(safe, start=1)]
-    store.update_call(call.id, menus_json=[m.model_dump() for m in safe], chosen_menu_index=None)
-    names = [phrases.menu_hi(m.main.name_hi, m.side.name_hi, m.staple.name_hi) for m in safe]
     result = {"ok": True,
               "menus": [{"index": m.index, "main_hi": m.main.name_hi, "side_hi": m.side.name_hi,
                          "staple_hi": m.staple.name_hi, "why": m.why} for m in safe]}
-    if len(safe) == 3:
-        result["read_out"] = phrases.say("menus", household.get("cook_salutation", "didi"),
-                                         m1=names[0], m2=names[1], m3=names[2])
+    read_out = menus_read_out(safe, _salutation(ctx))
+    if read_out:
+        result["read_out"] = read_out
     return result
 
 
@@ -265,18 +309,7 @@ def end_call(ctx: ToolContext, text_hi: str, notes_for_family: str | None = None
             text = f"{pick} {text}"
 
     notes = (notes_for_family or "").strip()[:NOTES_FOR_FAMILY_MAX] or None
-    store.add_turn(call.id, "agent", text)
-    store.update_call(call.id, status="ENDED", ended_at=store.now_iso(), chosen_menu_index=chosen,
-                      notes_for_family=notes)
-    store.trace_log(ctx.run_id, ctx.agent, "say", "end_call", {"text": text, "call_id": call.id})
-
-    summary = call_agent.build_summary(call.id, "COMPLETED" if chosen else "ABANDONED")
-    if summary.chosen_menu:
-        try:
-            repo.add_history(_today(ctx), summary.chosen_menu, ctx.household_id)
-        except Exception as e:
-            store.trace_log(ctx.run_id, ctx.agent, "error", "add_history", {"error": str(e)})
-    call_agent.notify_ops(summary, log_run_id=ctx.run_id, log_agent=ctx.agent)
+    summary = complete_call(call, text, chosen, notes, ctx.household_id, _today(ctx), ctx.run_id, ctx.agent)
 
     chosen_menu = summary.chosen_menu
     return {"ok": True, "status": summary.status,
