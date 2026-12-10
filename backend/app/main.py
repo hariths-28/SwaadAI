@@ -3,6 +3,8 @@
 Every router is already included. Add your routes in your own api/*_routes.py file, using the full
 path from PRD Section 9.4 (e.g. "/api/call/current", "/webhooks/whatsapp", "/mock/shop/orders").
 """
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
@@ -15,11 +17,19 @@ from app.api import (
     order_routes,      # P4
     webhook_routes,    # P4
 )
+from app.agent import scheduler
 from app.config import AUDIO_DIR, STATIC_DIR
 
 AUDIO_DIR.mkdir(parents=True, exist_ok=True)
 
-app = FastAPI(title="Swaad.ai")
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    scheduler.start()            # no-op unless SCHEDULER_ENABLED=true
+    yield
+    scheduler.stop()
+
+
+app = FastAPI(title="Swaad.ai", lifespan=lifespan)
 
 # The frontend normally reaches us through Next.js rewrites (same origin); CORS only matters
 # when someone calls the backend directly from the dev server.

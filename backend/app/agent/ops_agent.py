@@ -1,15 +1,30 @@
 import threading
+from datetime import date
 from app.contracts import ToolContext, CallSummary
 from app.agent import loop, store
 from app.agent.prompts import OPS_SYSTEM_PROMPT, build_ops_goal
 
 
-def start_morning(scenario_id: str | None = None) -> int:
-    """Start an Ops run in the background and return its run_id immediately."""
-    ctx = ToolContext(run_id=0, root_run_id=0, agent="ops")   # start_run fills in real ids
+def start_morning(scenario_id: str | None = None, background: bool = True) -> int:
+    """Create the Ops run and return its run_id. background=True returns at once (the run continues in a
+    thread); background=False runs it here until it waits, finishes or fails (used by the evals runner)."""
+    from app.agent.db import create_agent_tables
+    create_agent_tables()
+    today = None
+    try:                                          # scenarios can override "today" via P4's demo flags
+        from app.db import repo
+        today = repo.get_demo_flags().get("today")
+    except Exception:
+        pass
+    today = today or date.today().isoformat()
+    ctx = ToolContext(run_id=0, root_run_id=0, agent="ops", today=today)   # start_run fills in real ids
     run_id = loop.start_run("ops", OPS_SYSTEM_PROMPT,
-                            build_ops_goal(scenario_id=scenario_id), ctx)
-    threading.Thread(target=loop.run_agent, args=(run_id,), daemon=True).start()
+                            build_ops_goal(today=today, scenario_id=scenario_id), ctx)
+    store.save(run_id, scenario_id=scenario_id)
+    if background:
+        threading.Thread(target=loop.run_agent, args=(run_id,), daemon=True).start()
+    else:
+        loop.run_agent(run_id)
     return run_id
 
 

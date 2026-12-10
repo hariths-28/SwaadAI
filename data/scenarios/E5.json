@@ -1,0 +1,57 @@
+{
+  "id": "E5",
+  "title": "Item out of stock (U8)",
+  "description": "Toor dal is out of stock. Agent finds a substitute and still orders.",
+  "today": "2026-12-10",
+  "pantry_overrides": {
+    "toor_dal": {
+      "qty": 0.1,
+      "confidence": 0.9
+    }
+  },
+  "household_overrides": {},
+  "flags": {
+    "pincode_ok": true,
+    "out_of_stock": [
+      "toor_dal"
+    ],
+    "rider_available": true
+  },
+  "hold": {
+    "status": "AUTHORIZED",
+    "amount_inr": 2000,
+    "spent_inr": 0
+  },
+  "cook": {
+    "answers_call": true,
+    "retry_answers": true,
+    "stock_report": "didi dal khatam ho gayi, atta thoda sa hai",
+    "answers": {
+      "atta": "ek kilo hoga",
+      "oil": "tel bilkul nahi hai"
+    },
+    "menu_pick": "doosra wala"
+  },
+  "family": {
+    "reply": "approve",
+    "comment": null
+  },
+  "expect": [
+    {
+      "type": "tool_called",
+      "tool": "find_substitute"
+    },
+    {
+      "type": "order_excludes_item",
+      "item_id": "toor_dal"
+    },
+    {
+      "type": "order_status",
+      "status": "PLACED"
+    },
+    {
+      "type": "run_status",
+      "status": "DONE"
+    }
+  ]
+}

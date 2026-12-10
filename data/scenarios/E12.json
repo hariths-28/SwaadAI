@@ -1,0 +1,62 @@
+{
+  "id": "E12",
+  "title": "Learn from feedback",
+  "description": "Family rejects with a preference; agent proposes (never activates) a rule.",
+  "today": "2026-12-10",
+  "pantry_overrides": {
+    "rice": {
+      "qty": 0.5,
+      "confidence": 0.9
+    },
+    "oil": {
+      "qty": 0.05,
+      "confidence": 0.9
+    },
+    "onion": {
+      "qty": 0.3,
+      "confidence": 0.9
+    }
+  },
+  "household_overrides": {},
+  "flags": {
+    "pincode_ok": true,
+    "out_of_stock": [],
+    "rider_available": true
+  },
+  "hold": {
+    "status": "AUTHORIZED",
+    "amount_inr": 2000,
+    "spent_inr": 0
+  },
+  "cook": {
+    "answers_call": true,
+    "retry_answers": true,
+    "stock_report": "didi dal khatam ho gayi, atta thoda sa hai",
+    "answers": {
+      "atta": "ek kilo hoga",
+      "oil": "tel bilkul nahi hai"
+    },
+    "menu_pick": "doosra wala"
+  },
+  "family": {
+    "reply": "reject",
+    "comment": "is hafte paneer mat lena"
+  },
+  "expect": [
+    {
+      "type": "rule_proposed",
+      "value": "paneer"
+    },
+    {
+      "type": "rule_not_active",
+      "value": "paneer"
+    },
+    {
+      "type": "no_order"
+    },
+    {
+      "type": "run_status",
+      "status": "DONE"
+    }
+  ]
+}

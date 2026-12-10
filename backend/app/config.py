@@ -55,6 +55,8 @@ class Settings:
     call_agent_max_steps: int = _int("CALL_AGENT_MAX_STEPS", 4)
     demo_mode: bool = _bool("DEMO_MODE", True)
     public_base_url: str = _str("PUBLIC_BASE_URL")
+    scheduler_enabled: bool = _bool("SCHEDULER_ENABLED", False)
+    morning_time: str = _str("MORNING_TIME", "07:00")        # HH:MM, India time
 
     # P3: call and voice
     stt_provider: str = _str("STT_PROVIDER", "browser")

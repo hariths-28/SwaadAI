@@ -1,10 +1,18 @@
+"""Collects every ToolSpec (PRD 10). Owner: P2. Modules/lists that don't exist yet are skipped."""
 import importlib
-from app.contracts import ToolSpec  # CONFIRM import path
+import logging
 
-# Each module exports a TOOLS list. Tonight: only PRD 10.4's tools.
-_MODULES = [
-    "app.agent.memory",
-    # P3 / P4 add their modules here, e.g. "app.tools.pantry", "app.tools.orders"
+from app.contracts import ToolSpec
+
+log = logging.getLogger(__name__)
+
+# (module, exported list names). P3/P4 export these lists (PRD 10).
+_SOURCES = [
+    ("app.tools.household_tools", ("TOOLS",)),   # P4
+    ("app.tools.order_tools", ("TOOLS",)),       # P4
+    ("app.tools.notify_tools", ("TOOLS",)),      # P4
+    ("app.call.call_tools", ("CALL_TOOLS", "OPS_CALL_TOOLS")),  # P3
+    ("app.agent.memory", ("TOOLS",)),            # P2
 ]
 _cache: list[ToolSpec] | None = None
 
@@ -13,10 +21,16 @@ def all_tools() -> list[ToolSpec]:
     global _cache
     if _cache is None:
         tools: list[ToolSpec] = []
-        for m in _MODULES:
-            tools.extend(importlib.import_module(m).TOOLS)
-        names = [t.name for t in tools]
-        dupes = {n for n in names if names.count(n) > 1}
+        for mod, names in _SOURCES:
+            try:
+                m = importlib.import_module(mod)
+            except ImportError as e:
+                log.warning("tool module %s not importable: %s", mod, e)
+                continue
+            for n in names:
+                tools.extend(getattr(m, n, []))
+        seen = [t.name for t in tools]
+        dupes = {n for n in seen if seen.count(n) > 1}
         if dupes:
             raise RuntimeError(f"duplicate tool names: {dupes}")
         _cache = tools

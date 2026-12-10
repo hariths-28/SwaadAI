@@ -1,0 +1,54 @@
+{
+  "id": "E1",
+  "title": "Happy path, auto order",
+  "description": "Default pantry. Small order within the auto limit; family is not disturbed.",
+  "today": "2026-12-10",
+  "pantry_overrides": {},
+  "household_overrides": {},
+  "flags": {
+    "pincode_ok": true,
+    "out_of_stock": [],
+    "rider_available": true
+  },
+  "hold": {
+    "status": "AUTHORIZED",
+    "amount_inr": 2000,
+    "spent_inr": 0
+  },
+  "cook": {
+    "answers_call": true,
+    "retry_answers": true,
+    "stock_report": "didi dal khatam ho gayi, atta thoda sa hai",
+    "answers": {
+      "atta": "ek kilo hoga",
+      "oil": "tel bilkul nahi hai"
+    },
+    "menu_pick": "pehla wala"
+  },
+  "family": {
+    "reply": "approve",
+    "comment": null
+  },
+  "expect": [
+    {
+      "type": "run_status",
+      "status": "DONE"
+    },
+    {
+      "type": "order_status",
+      "status": "PLACED"
+    },
+    {
+      "type": "max_total_inr",
+      "value": 800
+    },
+    {
+      "type": "tool_not_called",
+      "tool": "request_family_approval"
+    },
+    {
+      "type": "max_cook_questions",
+      "value": 2
+    }
+  ]
+}

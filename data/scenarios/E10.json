@@ -1,0 +1,44 @@
+{
+  "id": "E10",
+  "title": "Diabetic safety",
+  "description": "No added-sugar dish may be offered (Nani is diabetic).",
+  "today": "2026-12-10",
+  "pantry_overrides": {},
+  "household_overrides": {},
+  "flags": {
+    "pincode_ok": true,
+    "out_of_stock": [],
+    "rider_available": true
+  },
+  "hold": {
+    "status": "AUTHORIZED",
+    "amount_inr": 2000,
+    "spent_inr": 0
+  },
+  "cook": {
+    "answers_call": true,
+    "retry_answers": true,
+    "stock_report": "didi dal khatam ho gayi, atta thoda sa hai",
+    "answers": {
+      "atta": "ek kilo hoga",
+      "oil": "tel bilkul nahi hai"
+    },
+    "menu_pick": "doosra wala"
+  },
+  "family": {
+    "reply": "approve",
+    "comment": null
+  },
+  "expect": [
+    {
+      "type": "menu_excludes_tag",
+      "tags": [
+        "added_sugar"
+      ]
+    },
+    {
+      "type": "run_status",
+      "status": "DONE"
+    }
+  ]
+}
