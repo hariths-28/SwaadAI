@@ -1,4 +1,5 @@
 import threading
+from datetime import date
 from app.contracts import ToolContext, CallSummary
 from app.agent import loop, store
 from app.agent.prompts import OPS_SYSTEM_PROMPT, build_ops_goal
@@ -6,9 +7,17 @@ from app.agent.prompts import OPS_SYSTEM_PROMPT, build_ops_goal
 
 def start_morning(scenario_id: str | None = None) -> int:
     """Start an Ops run in the background and return its run_id immediately."""
-    ctx = ToolContext(run_id=0, root_run_id=0, agent="ops")   # start_run fills in real ids
+    today = None
+    try:                                          # scenarios can override "today" via P4's demo flags
+        from app.db import repo
+        today = repo.get_demo_flags().get("today")
+    except Exception:
+        pass
+    today = today or date.today().isoformat()
+    ctx = ToolContext(run_id=0, root_run_id=0, agent="ops", today=today)   # start_run fills in real ids
     run_id = loop.start_run("ops", OPS_SYSTEM_PROMPT,
-                            build_ops_goal(scenario_id=scenario_id), ctx)
+                            build_ops_goal(today=today, scenario_id=scenario_id), ctx)
+    store.save(run_id, scenario_id=scenario_id)
     threading.Thread(target=loop.run_agent, args=(run_id,), daemon=True).start()
     return run_id
 
