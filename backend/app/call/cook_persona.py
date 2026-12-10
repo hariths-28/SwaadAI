@@ -1,7 +1,8 @@
 """Simulated cook for evals: CookPersona(...).reply(agent_text, call_state) (PRD 20.3).
 
 Owner: P3. Edit only if you are P3 (PRD Section 7.2).
-Drafted by P2 so the evals runner can run end to end; P3 please review and adjust the wording.
+Drafted by P2 so the evals runner can run end to end; reviewed by P3 (menus now take priority over
+item answers once they are on offer).
 
 Scenario "cook" block (data/scenarios/E*.json):
   answers_call / retry_answers  handled by the runner (mark_missed), not here
@@ -54,12 +55,14 @@ class CookPersona:
         if n == 1 and unclear:                             # agent re-asked after the vague line
             return stock
 
+        # Menus first: a menu read-out often names items ("मूंग दाल", "दाल तड़का"), and the cook should pick
+        # a menu, not answer a stock question nobody asked. Clarifying questions come before menus anyway.
+        if state.get("menus_offered") and not self._menu_answered:
+            self._menu_answered = True
+            return self.cook.get("menu_pick", DEFAULT_REPLY)
+
         text = (agent_text or "").lower()
         for item_id, answer in (self.cook.get("answers") or {}).items():
             if any(w in text for w in _item_words().get(item_id, [item_id.lower()])):
                 return answer
-
-        if state.get("menus_offered") and not self._menu_answered:
-            self._menu_answered = True
-            return self.cook.get("menu_pick", DEFAULT_REPLY)
         return DEFAULT_REPLY
