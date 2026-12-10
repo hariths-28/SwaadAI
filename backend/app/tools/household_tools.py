@@ -56,7 +56,7 @@ def get_household(ctx: ToolContext) -> dict:
 
 
 def get_pantry_status(ctx: ToolContext, only_low: bool = False) -> dict:
-    items = repo.get_pantry(ctx.household_id)
+    items = repo.get_pantry_current(ctx.today, ctx.household_id)
     if only_low:
         items = [
             item for item in items
