@@ -26,7 +26,11 @@ from app.db import repo  # P4: called at run time only, so this file imports bef
 log = logging.getLogger(__name__)
 
 LEVELS = ("empty", "low", "half", "enough", "full")
-DEFAULT_CONFIDENCE = 0.6  # "vague" in PRD 12.3; used by the keyword parser
+DEFAULT_CONFIDENCE = 0.6  # "vague" in PRD 12.3: used when the LLM leaves confidence out
+# The keyword parser only reports an item when it found a clear level word or a number with a unit,
+# so it counts as "clear-ish". It must stay at or above 0.7, or P4's decide() treats every cook report
+# as LOW_CONFIDENCE and asks the family instead of auto-ordering (this broke scenario E1 in mock mode).
+KEYWORD_CONFIDENCE = 0.8
 
 
 @dataclass
@@ -278,7 +282,7 @@ def _parse_with_keywords(text: str, meta: dict) -> ParseResult:
                     qty, unit, item_level = None, None, "half"   # "aadha packet" reads as a level
                 elif item_level != "empty":
                     item_level = None
-            report = _make_report(item_id, meta[item_id], qty, unit, item_level, DEFAULT_CONFIDENCE, clause)
+            report = _make_report(item_id, meta[item_id], qty, unit, item_level, KEYWORD_CONFIDENCE, clause)
             if report is None:
                 result.ignored.append(item_id)
             else:

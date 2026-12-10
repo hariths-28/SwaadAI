@@ -61,6 +61,14 @@ def test_keyword_parser_on_test_utterances(case):
         assert any(_matches(r, expected) for r in reports), (expected, reports)
 
 
+def test_keyword_reports_are_confident_enough_to_auto_order():
+    # P4's decide() asks the family for any ordered item below 0.7 confidence (PRD 13.4, LOW_CONFIDENCE).
+    # A clear keyword report must not trip that, or the happy path (E1) needs approval in mock mode.
+    reports = parse.parse_stock("didi dal khatam ho gayi, atta thoda sa hai")
+    assert {r.item_id for r in reports} == {"toor_dal", "atta"}
+    assert all(r.confidence >= 0.7 for r in reports)
+
+
 def test_empty_means_zero_in_base_unit():
     [dal] = parse.parse_stock("dal khatam ho gayi")
     assert (dal.item_id, dal.level, dal.qty, dal.unit) == ("toor_dal", "empty", 0.0, "kg")
