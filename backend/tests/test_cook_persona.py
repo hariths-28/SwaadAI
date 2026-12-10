@@ -26,3 +26,13 @@ def test_defaults_and_hangup():
     for _ in range(MAX_TURNS):
         last = p.reply("kuch aur?", {})
     assert last is None
+
+
+def test_menu_read_out_naming_an_item_gets_the_menu_pick():
+    # Menus often contain item names ("मूंग दाल", "दाल तड़का"). Once menus are on offer, the cook picks a
+    # menu; she does not answer as if she were asked about dal again.
+    p = CookPersona({"stock_report": "atta thoda sa hai", "answers": {"toor_dal": "dal khatam ho gayi"},
+                     "menu_pick": "pehla wala"})
+    p.reply("नमस्ते दीदी", {})
+    menus = "आज के लिए तीन विकल्प हैं। एक: आलू गोभी, मूंग दाल और रोटी। दो: राजमा। तीन: दाल तड़का। कौन सा बनाएँगी?"
+    assert p.reply(menus, {"menus_offered": True}) == "pehla wala"
