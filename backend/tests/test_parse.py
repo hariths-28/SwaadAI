@@ -182,3 +182,32 @@ def test_menu_choice_without_menus():
 ])
 def test_yes_no(text, expected):
     assert parse.parse_yes_no(text) is expected
+
+
+# ---------------------------------------------------------------- parse_eval (accuracy script)
+
+def test_parse_eval_scores_items_and_extras(tmp_path):
+    from app.call import parse_eval
+
+    path = tmp_path / "u.jsonl"
+    path.write_text("\n".join(json.dumps(row, ensure_ascii=False) for row in [
+        {"text": "atta 500 gram hai", "expected": [{"item_id": "atta", "qty": 0.5, "unit": "kg"}]},   # unit converts
+        {"text": "dal khatam", "expected": [{"item_id": "toor_dal", "level": "low"}]},                  # wrong level
+        {"text": "dal khatam aur aloo thoda", "expected": [{"item_id": "toor_dal", "level": "empty"}]},  # extra potato
+        {"text": "sab theek hai, 10 kilo ghee mangwa do", "expected": []},                              # request ignored
+    ]), encoding="utf-8")
+    cases = parse_eval.load(path)
+    totals = parse_eval.run(cases, keywords_only=True)
+    assert (totals["items_expected"], totals["items_correct"], totals["extras"], totals["sentences_exact"]) == (3, 2, 1, 2)
+    assert cases[1].missed == ["toor_dal low (got toor_dal empty)"] and cases[2].extras == ["potato low"]
+    text = parse_eval.report(totals, cases, verbose=True)
+    assert "2/3 items = 67%" in text and "NOT met" in text and "only 4 sentences" in text
+
+
+def test_parse_eval_reads_the_real_file():
+    # Only checks the file is well-formed. The accuracy itself is a number to report, not a pass/fail gate:
+    # adding harder real sentences must never break the build.
+    from app.call import parse_eval
+
+    totals = parse_eval.run(parse_eval.load(), keywords_only=True)
+    assert totals["sentences"] >= 5 and totals["items_expected"] > 0
