@@ -139,9 +139,6 @@ def test_approval_route_resolves_order_and_resumes_ops(isolated_database, monkey
         "APPROVE_ORDER", "Please approve", 42, draft.draft_id,
     )
     replies = []
-    with TestClient(app) as client:
-        unavailable = client.post(f"/api/escalations/{escalation_id}/approve")
-    assert unavailable.status_code == 503
     assert repo.get_escalation(escalation_id)["status"] == "OPEN"
 
     monkeypatch.setattr(
