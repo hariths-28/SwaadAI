@@ -1,0 +1,12 @@
+{
+  "toor_dal": [{"item_id":"moong_dal","why":"similar dal, cooks faster"}],
+  "moong_dal": [{"item_id":"toor_dal","why":"similar dal"}],
+  "paneer": [
+    {"item_id":"chana","why":"vegetarian protein"},
+    {"item_id":"eggs","why":"protein; not suitable on egg-free days"}
+  ],
+  "rajma": [{"item_id":"chana","why":"similar legume curry"}],
+  "spinach": [{"item_id":"cauliflower","why":"vegetable for sabzi"}],
+  "ghee": [{"item_id":"oil","why":"cooking fat"}],
+  "curd": [{"item_id":"milk","why":"can set curd at home"}]
+}

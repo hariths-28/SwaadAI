@@ -4,17 +4,21 @@ Owner: P4. Edit only if you are P4 (PRD Section 7.2).
 """
 from __future__ import annotations
 
+import json
+from datetime import date
 from math import isclose
 
 from app.brain.decide import build_reorder as build_reorder_brain, decide
-from app.contracts import GuardrailBlock, ToolContext, ToolSpec
+from app.contracts import GuardrailBlock, OrderLine, ToolContext, ToolSpec
+from app.config import DATA_DIR
 from app.db import repo
-from app.integrations import shop_mock
+from app.integrations import delhivery_mock, shop_mock
 
 
 def build_reorder(ctx: ToolContext, horizon_days: int = 7) -> dict:
     if not 3 <= horizon_days <= 14:
         raise ValueError("horizon_days must be between 3 and 14")
+    repo.advance_pantry(ctx.today, ctx.household_id)
     pantry = repo.get_pantry(ctx.household_id)
     catalog = repo.get_catalog()
     lines, skipped = build_reorder_brain(pantry, catalog, horizon_days)
@@ -35,26 +39,199 @@ def _check_draft_access(draft_id: int, ctx: ToolContext) -> dict:
 def _evaluate(draft_id: int, ctx: ToolContext, approved: bool = False):
     _check_draft_access(draft_id, ctx)
     draft = repo.get_draft(draft_id)
-    pantry = repo.get_pantry(ctx.household_id)
+    pantry = repo.get_pantry_current(ctx.today, ctx.household_id)
     household = repo.get_household(ctx.household_id)
     hold = repo.get_hold(ctx.household_id)
-    flags = repo.get_demo_flags()
     catalog = repo.get_catalog()
+    serviceability = delhivery_mock.check_pincode(household["pincode"])
     decision = decide(
         draft.lines,
         pantry,
         household,
         hold,
-        flags["pincode_ok"],
+        serviceability["serviceable"],
         catalog,
         approved=approved,
     )
     return draft, decision, catalog
 
 
+def check_pincode(ctx: ToolContext) -> dict:
+    household = repo.get_household(ctx.household_id)
+    return {"ok": True, **delhivery_mock.check_pincode(household["pincode"])}
+
+
 def evaluate_order(ctx: ToolContext, draft_id: int) -> dict:
     _, decision, _ = _evaluate(draft_id, ctx)
     return {"ok": True, **decision.model_dump()}
+
+
+def search_catalog(_ctx: ToolContext, query: str) -> dict:
+    needle = query.strip().casefold()
+    if not needle:
+        raise ValueError("query cannot be empty")
+    items = repo.get_items_meta()
+    catalog = repo.get_catalog()
+    matches = []
+    for item_id, metadata in items.items():
+        searchable = [
+            item_id,
+            metadata["name_en"],
+            metadata["name_hi"],
+            *metadata.get("aliases", []),
+        ]
+        if any(needle in value.casefold() for value in searchable):
+            product = catalog.get(item_id)
+            if product:
+                matches.append({
+                    "item_id": item_id,
+                    "sku": product["sku"],
+                    "name_en": metadata["name_en"],
+                    "pack_size": product["pack_size"],
+                    "unit": product["unit"],
+                    "price_inr": product["price_inr"],
+                    "in_stock": product["in_stock"],
+                })
+    return {"ok": True, "results": matches[:5]}
+
+
+_RESTRICTIVE_ITEM_TAGS = {
+    "eggs": {"egg"},
+    "chicken": {"non_veg"},
+}
+
+
+def _item_allowed(item_id: str, ctx: ToolContext) -> bool:
+    today = ctx.today or repo.get_demo_flags()["today"]
+    if not today:
+        today = date.today().isoformat()
+    weekday = date.fromisoformat(today).weekday()
+    item_tags = _RESTRICTIVE_ITEM_TAGS.get(item_id, set())
+    member_ids = {member["id"] for member in repo.get_members(ctx.household_id)}
+    for rule in repo.get_rules(ctx.household_id):
+        applies_to_household = (
+            rule.get("member_id") is None
+            or rule.get("member_id") in member_ids
+        )
+        if not applies_to_household:
+            continue
+        if rule.get("type") == "exclude_ingredient" and rule.get("value") == item_id:
+            return False
+        if rule.get("type") == "exclude_tag" and rule.get("value") in item_tags:
+            return False
+        if (
+            rule.get("type") == "weekday_exclude_tag"
+            and rule.get("weekday") == weekday
+            and rule.get("value") in item_tags
+        ):
+            return False
+    return True
+
+
+def find_substitute(ctx: ToolContext, item_id: str) -> dict:
+    known_items = repo.get_items_meta()
+    if item_id not in known_items:
+        raise ValueError(f"Unknown canonical item: {item_id}")
+    with (DATA_DIR / "substitutes.json").open(encoding="utf-8") as file:
+        substitute_map = json.load(file)
+    catalog = repo.get_catalog()
+    metadata = repo.get_items_meta()
+    candidates = []
+    for entry in substitute_map.get(item_id, []):
+        candidate_id = entry["item_id"]
+        product = catalog.get(candidate_id)
+        if (
+            product is None
+            or not product["in_stock"]
+            or candidate_id not in metadata
+            or not _item_allowed(candidate_id, ctx)
+        ):
+            continue
+        candidates.append({
+            "item_id": candidate_id,
+            "name_en": metadata[candidate_id]["name_en"],
+            "why": entry["why"],
+            "in_stock": True,
+            "price_inr": product["price_inr"],
+        })
+    return {"ok": True, "substitutes": candidates}
+
+
+def adjust_order(
+    ctx: ToolContext,
+    draft_id: int,
+    remove_item_ids: list[str] | None = None,
+    set_qty: list[dict] | None = None,
+    add: list[dict] | None = None,
+) -> dict:
+    order = _check_draft_access(draft_id, ctx)
+    if order["status"] != "DRAFT":
+        raise GuardrailBlock(
+            "ORDER_STATE",
+            f"Only DRAFT orders may be adjusted (current status: {order['status']}).",
+        )
+    removals = set(remove_item_ids or [])
+    quantities: dict[str, int] = {}
+    for entry in set_qty or []:
+        if entry["item_id"] in quantities:
+            raise ValueError(f"Duplicate set_qty item: {entry['item_id']}")
+        quantities[entry["item_id"]] = entry["qty_packs"]
+    additions: dict[str, int] = {}
+    for entry in add or []:
+        if entry["item_id"] in additions:
+            raise ValueError(f"Duplicate add item: {entry['item_id']}")
+        additions[entry["item_id"]] = entry["qty_packs"]
+
+    if removals & (quantities.keys() | additions.keys()):
+        raise ValueError("An item cannot be removed and also added or repriced.")
+    if quantities.keys() & additions.keys():
+        raise ValueError("An item cannot appear in both set_qty and add.")
+    if any(not 1 <= qty <= 10 for qty in [*quantities.values(), *additions.values()]):
+        raise ValueError("Order quantities must be between 1 and 10 packs.")
+
+    catalog = repo.get_catalog()
+    metadata = repo.get_items_meta()
+    current = {line.item_id: line for line in repo.get_draft(draft_id).lines}
+    unknown_removals = removals - current.keys()
+    if unknown_removals:
+        raise ValueError(f"Cannot remove items not in the draft: {', '.join(sorted(unknown_removals))}")
+
+    for item_id, qty in quantities.items():
+        if item_id not in current:
+            raise ValueError(f"Cannot set quantity for an item not in the draft: {item_id}")
+        current[item_id] = current[item_id].model_copy(update={
+            "qty_packs": qty,
+            "price_inr": qty * catalog[item_id]["price_inr"],
+        })
+
+    for item_id, qty in additions.items():
+        product = catalog.get(item_id)
+        if item_id not in metadata or product is None:
+            raise ValueError(f"Cannot add non-catalog item: {item_id}")
+        if not product["in_stock"]:
+            raise GuardrailBlock(
+                "OUT_OF_STOCK",
+                f"{metadata[item_id]['name_en']} is currently out of stock.",
+            )
+        if item_id in current:
+            raise ValueError(f"{item_id} is already in the draft; use set_qty.")
+        if not _item_allowed(item_id, ctx):
+            raise GuardrailBlock(
+                "RULE_VIOLATION",
+                f"{metadata[item_id]['name_en']} conflicts with an active household food rule.",
+            )
+        current[item_id] = OrderLine(
+            item_id=item_id,
+            sku=product["sku"],
+            name_en=metadata[item_id]["name_en"],
+            qty_packs=qty,
+            price_inr=qty * product["price_inr"],
+        )
+
+    lines = [line for item_id, line in current.items() if item_id not in removals]
+    lines.sort(key=lambda line: line.item_id)
+    draft = repo.update_draft(draft_id, lines)
+    return {"ok": True, **draft.model_dump()}
 
 
 def _validate_catalog_lines(lines, catalog: dict) -> None:
@@ -115,14 +292,30 @@ def place_order(ctx: ToolContext, draft_id: int) -> dict:
     except shop_mock.ShopOrderError as error:
         raise GuardrailBlock(error.reason_code, error.reason) from error
 
-    placed = repo.record_order_placement(draft_id, shop_result["shop_order_id"])
-    return {
+    shipment_error = None
+    try:
+        shipment = delhivery_mock.create_shipment(draft_id)
+    except Exception as error:
+        shipment = {"waybill": None, "status": None}
+        shipment_error = str(error)
+    placed = repo.record_order_placement(
+        draft_id,
+        shop_result["shop_order_id"],
+        waybill=shipment["waybill"],
+        shipment_status=shipment["status"],
+    )
+    result = {
         "ok": True,
         "order_id": draft_id,
         "status": "PLACED",
         "shop_order_id": placed["shop_order_id"],
+        "waybill": placed["waybill"],
+        "shipment_status": placed["shipment_status"],
         "total_inr": placed["total_inr"],
     }
+    if shipment_error:
+        result["shipment_error"] = shipment_error
+    return result
 
 
 _BUILD_REORDER_PARAMS = {
@@ -146,13 +339,99 @@ _DRAFT_ID_PARAMS = {
     "required": ["draft_id"],
     "additionalProperties": False,
 }
+_SEARCH_CATALOG_PARAMS = {
+    "type": "object",
+    "properties": {"query": {"type": "string", "minLength": 1}},
+    "required": ["query"],
+    "additionalProperties": False,
+}
+_FIND_SUBSTITUTE_PARAMS = {
+    "type": "object",
+    "properties": {"item_id": {"type": "string"}},
+    "required": ["item_id"],
+    "additionalProperties": False,
+}
+_CHECK_PINCODE_PARAMS = {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": False,
+}
+_ADJUST_ORDER_PARAMS = {
+    "type": "object",
+    "properties": {
+        "draft_id": {"type": "integer"},
+        "remove_item_ids": {"type": "array", "items": {"type": "string"}},
+        "set_qty": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "item_id": {"type": "string"},
+                    "qty_packs": {"type": "integer", "minimum": 1, "maximum": 10},
+                },
+                "required": ["item_id", "qty_packs"],
+                "additionalProperties": False,
+            },
+        },
+        "add": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "item_id": {"type": "string"},
+                    "qty_packs": {"type": "integer", "minimum": 1, "maximum": 10},
+                },
+                "required": ["item_id", "qty_packs"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    "required": ["draft_id"],
+    "additionalProperties": False,
+}
 
 TOOLS: list[ToolSpec] = [
+    ToolSpec(
+        name="check_pincode",
+        description="Check whether today's delivery service can serve the household's pincode. This is read-only and does not guarantee rider availability.",
+        parameters=_CHECK_PINCODE_PARAMS,
+        fn=check_pincode,
+        kind="read",
+        agents=("ops",),
+        owner="P4",
+    ),
+    ToolSpec(
+        name="search_catalog",
+        description="Search the canonical grocery catalog by item id, English/Hindi name, or known alias. Returns at most five matching products and their current mock availability; it cannot place an order.",
+        parameters=_SEARCH_CATALOG_PARAMS,
+        fn=search_catalog,
+        kind="read",
+        agents=("ops",),
+        owner="P4",
+    ),
+    ToolSpec(
+        name="find_substitute",
+        description="Find configured substitutes for a canonical item. Only returns in-stock items allowed by today's household rules; an empty list means no safe configured alternative.",
+        parameters=_FIND_SUBSTITUTE_PARAMS,
+        fn=find_substitute,
+        kind="read",
+        agents=("ops",),
+        owner="P4",
+    ),
     ToolSpec(
         name="build_reorder",
         description="Create a draft from low-stock pantry items and catalog pack sizes. This does not place or authorize an order; inspect skipped items and evaluate the draft next.",
         parameters=_BUILD_REORDER_PARAMS,
         fn=build_reorder,
+        kind="act",
+        agents=("ops",),
+        owner="P4",
+    ),
+    ToolSpec(
+        name="adjust_order",
+        description="Edit only a DRAFT order owned by this Ops run. Adds canonical catalog items only, validates food rules and pack limits, and refreshes prices. Re-evaluate the changed draft before asking approval or placing it.",
+        parameters=_ADJUST_ORDER_PARAMS,
+        fn=adjust_order,
         kind="act",
         agents=("ops",),
         owner="P4",

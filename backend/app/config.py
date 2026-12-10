@@ -75,6 +75,8 @@ class Settings:
     whatsapp_token: str = _str("WHATSAPP_TOKEN")
     whatsapp_phone_number_id: str = _str("WHATSAPP_PHONE_NUMBER_ID")
     whatsapp_verify_token: str = _str("WHATSAPP_VERIFY_TOKEN")
+    whatsapp_app_secret: str = _str("WHATSAPP_APP_SECRET")
+    whatsapp_graph_api_version: str = _str("WHATSAPP_GRAPH_API_VERSION")
     family_whatsapp_number: str = _str("FAMILY_WHATSAPP_NUMBER")
 
 

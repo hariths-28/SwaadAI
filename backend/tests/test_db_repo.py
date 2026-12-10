@@ -75,3 +75,52 @@ def test_repository_persists_pantry_orders_and_escalations(isolated_database):
     assert resolved["run_id"] == 42
     assert resolved["status"] == "APPROVED"
     assert repo.get_open_escalation() is None
+
+
+def test_daily_pantry_decay_is_applied_once(isolated_database):
+    reset_all({
+        "today": "2026-12-15",
+        "pantry_overrides": {
+            "atta": {
+                "qty": 5,
+                "daily_use": 0.5,
+                "confidence": 0.8,
+                "last_confirmed": "2026-12-10",
+            },
+        },
+    })
+
+    assert repo.advance_pantry() == 21
+    assert repo.advance_pantry() == 0
+    atta = {item.item_id: item for item in repo.get_pantry()}["atta"]
+    assert atta.qty == 2.5
+    assert atta.confidence == pytest.approx(0.8 * (0.85 ** 5))
+
+
+def test_cook_stock_report_updates_daily_use_estimate(isolated_database):
+    reset_all({
+        "today": "2026-12-15",
+        "pantry_overrides": {
+            "atta": {
+                "qty": 5,
+                "daily_use": 0.5,
+                "confidence": 0.8,
+                "last_confirmed": "2026-12-10",
+            },
+        },
+    })
+    repo.advance_pantry()
+    pantry = repo.get_pantry()
+    atta_index = next(index for index, item in enumerate(pantry) if item.item_id == "atta")
+    pantry[atta_index] = pantry[atta_index].model_copy(update={
+        "qty": 2,
+        "confidence": 0.9,
+        "last_confirmed": "2026-12-15",
+    })
+
+    repo.save_pantry(pantry, "cook")
+
+    saved = {item.item_id: item for item in repo.get_pantry()}["atta"]
+    assert saved.qty == 2
+    assert saved.daily_use == pytest.approx(0.525)
+    assert saved.last_confirmed == "2026-12-15"
