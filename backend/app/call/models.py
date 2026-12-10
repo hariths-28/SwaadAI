@@ -24,7 +24,8 @@ class Call(SQLModel, table=True):
     root_run_id: Optional[int] = Field(default=None, index=True)   # the Ops run that started this call
     call_run_id: Optional[int] = None                              # the Call agent run (set on answer)
     date: str                                                      # ISO date
-    status: str = "RINGING"                                        # RINGING | IN_PROGRESS | ENDED | MISSED
+    # SCHEDULED (a retry that rings later) | RINGING | IN_PROGRESS | ENDED | MISSED
+    status: str = "RINGING"
     attempt: int = 1                                               # 1, or 2 for the retry
     focus_items: list[str] = Field(default_factory=list, sa_column=Column(JSON))
     note_for_cook: Optional[str] = None
@@ -34,7 +35,7 @@ class Call(SQLModel, table=True):
     pick_attempts: int = 0
     stock_reports_json: list[dict] = Field(default_factory=list, sa_column=Column(JSON))
     notes_for_family: Optional[str] = None
-    started_at: Optional[str] = None
+    started_at: Optional[str] = None                               # when it started ringing (microseconds)
     ended_at: Optional[str] = None
 
 

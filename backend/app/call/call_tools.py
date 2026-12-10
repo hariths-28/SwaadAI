@@ -1,7 +1,7 @@
 """Call tools (PRD 10.1 #8, 10.3). P2's registry imports the two lists below by name:
 
     CALL_TOOLS      record_stock, get_uncertain_items, offer_menus, record_menu_choice, say, end_call
-    OPS_CALL_TOOLS  start_cook_call  (schedule_retry_call comes Thursday: not registered tonight)
+    OPS_CALL_TOOLS  start_cook_call, schedule_retry_call
 
 Each tool is fn(ctx: ToolContext, **args) -> dict. Success: {"ok": True, ...}. Normal failure:
 {"ok": False, "error": ...}. Guardrail refusals are raised as GuardrailBlock. Results stay short:
@@ -19,6 +19,8 @@ from app.db import repo  # P4
 
 MAX_FOCUS_ITEMS = 3
 MAX_CALLS_PER_DAY = call_agent.MAX_CALLS_PER_DAY
+MAX_RETRIES_PER_DAY = 1
+RETRY_MINUTES_MIN, RETRY_MINUTES_MAX = 5, 120
 MAX_QUESTIONS = 2
 MAX_PICK_ATTEMPTS = 2
 NOTE_MAX = 120
@@ -89,6 +91,48 @@ START_COOK_CALL_PARAMS = {
                           "description": "Optional short instruction for the call agent, in English."},
     },
     "required": ["focus_item_ids"],
+}
+
+
+def schedule_retry_call(ctx: ToolContext, after_minutes: int = 30) -> dict:
+    """U1: the cook missed today's call. Ring once more later; the Ops run waits for that call's summary."""
+    today = _today(ctx)
+    calls = store.calls_on(today, ctx.household_id)
+    if not calls:
+        return {"ok": False, "error": "No call today to retry. Use start_cook_call first."}
+    retries = sum(1 for c in calls if c.attempt > 1)
+    if retries >= MAX_RETRIES_PER_DAY or len(calls) >= MAX_CALLS_PER_DAY:
+        raise GuardrailBlock("RETRY_LIMIT", "The one retry for today was already used. Do not call again; "
+                                            "tell the family with a menu suggestion instead, and do not order.")
+    last = calls[-1]
+    if last.status in ("SCHEDULED", "RINGING", "IN_PROGRESS"):
+        return {"ok": False, "error": "The cook's call is still in progress. Wait for it to finish."}
+    if last.status == "ENDED":
+        return {"ok": False, "error": "The cook already answered today. No retry is needed."}
+
+    try:
+        minutes = int(after_minutes)
+    except (TypeError, ValueError):
+        minutes = 30
+    minutes = max(RETRY_MINUTES_MIN, min(RETRY_MINUTES_MAX, minutes))
+    delay = call_agent.retry_delay_s(minutes)
+    call_id = call_agent.create_call(ctx.root_run_id or ctx.run_id, list(last.focus_items), last.note_for_cook,
+                                     today, ring_in_s=delay)
+    meta = repo.get_items_meta()
+    store.trace_log(ctx.run_id, ctx.agent, "handoff", "schedule_retry_call",
+                    {"call_id": call_id, "retry": True, "rings_in_seconds": round(delay),
+                     "focus_item_ids": list(last.focus_items),
+                     "focus_hi": [meta[i]["name_hi"] for i in last.focus_items if i in meta]})
+    return {"ok": True, "call_id": call_id, "status": "SCHEDULED", "rings_in_seconds": round(delay)}
+
+
+SCHEDULE_RETRY_CALL_PARAMS = {
+    "type": "object",
+    "properties": {
+        "after_minutes": {"type": "integer", "minimum": RETRY_MINUTES_MIN, "maximum": RETRY_MINUTES_MAX,
+                          "description": "Minutes to wait before calling again (demo mode rings after 30 s)."},
+    },
+    "required": ["after_minutes"],
 }
 
 
@@ -297,5 +341,12 @@ OPS_CALL_TOOLS: list[ToolSpec] = [
                     "2 uncertain items, and gets today's menu choice. Your run pauses until the call ends, then "
                     "resumes with the call summary. Max 2 calls per day.",
         parameters=START_COOK_CALL_PARAMS, fn=start_cook_call, kind="wait", agents=("ops",), owner="P3",
+        wait_for="call"),
+    ToolSpec(
+        name="schedule_retry_call",
+        description="Use only when the cook's call came back MISSED. Calls the cook once more after a delay; "
+                    "your run pauses until that call ends, then resumes with its summary. Only 1 retry per day: "
+                    "if the retry is also missed, notify the family with a suggested menu and do not order.",
+        parameters=SCHEDULE_RETRY_CALL_PARAMS, fn=schedule_retry_call, kind="wait", agents=("ops",), owner="P3",
         wait_for="call"),
 ]

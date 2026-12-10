@@ -128,6 +128,7 @@ def world(monkeypatch):
     }
     for (module, name), value in patches.items():
         monkeypatch.setattr(module, name, value, raising=False)
+    monkeypatch.setattr(call_agent, "TIMERS_ENABLED", False)   # no background ring/retry timers in tests
     return w
 
 
@@ -161,8 +162,8 @@ def test_start_cook_call_limit(world):
 
 
 def test_wait_tool_spec_matches_catalog():
-    [spec] = call_tools.OPS_CALL_TOOLS
-    assert (spec.name, spec.kind, spec.wait_for, spec.agents) == ("start_cook_call", "wait", "call", ("ops",))
+    assert [(s.name, s.kind, s.wait_for, s.agents) for s in call_tools.OPS_CALL_TOOLS] == [
+        ("start_cook_call", "wait", "call", ("ops",)), ("schedule_retry_call", "wait", "call", ("ops",))]
     assert {s.name: s.kind for s in call_tools.CALL_TOOLS} == {
         "record_stock": "act", "get_uncertain_items": "read", "offer_menus": "act",
         "record_menu_choice": "act", "say": "terminal", "end_call": "terminal"}
@@ -295,6 +296,82 @@ def test_mark_missed(world):
     call_agent.mark_missed(call_id)
     assert store.get_call(call_id).status == "MISSED"
     assert world.summaries[0].status == "MISSED"
+    with pytest.raises(call_agent.CallStateError):
+        call_agent.mark_missed(call_id)                                 # already over
+
+
+# ---------------------------------------------------------------- missed calls and the retry (U1)
+
+def test_ringing_times_out_into_missed(world, monkeypatch):
+    import time
+    monkeypatch.setattr(call_agent, "TIMERS_ENABLED", True)
+    monkeypatch.setattr(call_agent, "ring_timeout_s", lambda: 0.05)
+    call_id = ring()
+    for _ in range(100):                                              # the timer thread finishes on its own
+        if world.summaries:
+            break
+        time.sleep(0.02)
+    assert store.get_call(call_id).status == "MISSED"
+    assert [s.status for s in world.summaries] == ["MISSED"]
+
+
+def test_ring_timer_ignores_an_answered_call(world):
+    call_id = ring()
+    token = store.get_call(call_id).started_at
+    world.script = [lambda ctx, _: call_tools.say(ctx, "नमस्ते दीदी।")]
+    call_agent.answer(call_id)
+    call_agent._ring_timed_out(call_id, token)                          # fires late: must do nothing
+    assert store.get_call(call_id).status == "IN_PROGRESS" and world.summaries == []
+
+
+def test_ring_timer_ignores_a_different_ring(world):
+    call_id = ring()
+    call_agent._ring_timed_out(call_id, "2000-01-01T00:00:00.000000")  # a timer from before a demo reset
+    assert store.get_call(call_id).status == "RINGING"
+
+
+def test_retry_after_a_missed_call(world):
+    first = ring(focus=("atta",))
+    call_agent.decline(first)
+    assert world.summaries[-1].status == "MISSED"
+
+    result = call_tools.schedule_retry_call(ops_ctx(), after_minutes=500)   # clamped to 120
+    assert result["ok"] and result["status"] == "SCHEDULED" and result["rings_in_seconds"] == 30   # demo mode
+    retry = store.get_call(result["call_id"])
+    assert (retry.status, retry.attempt, retry.focus_items, retry.root_run_id) == ("SCHEDULED", 2, ["atta"], 5)
+    assert (5, "handoff", "schedule_retry_call") in world.trace          # the evals runner finds the new call_id
+
+    call_agent._start_ringing(retry.id)                                  # what the timer does after the delay
+    assert store.get_call(retry.id).status == "RINGING"
+    call_agent.mark_missed(retry.id)
+    assert [s.status for s in world.summaries] == ["MISSED", "MISSED"]
+
+    with pytest.raises(GuardrailBlock) as blocked:
+        call_tools.schedule_retry_call(ops_ctx(), after_minutes=10)
+    assert blocked.value.code == "RETRY_LIMIT"
+    with pytest.raises(GuardrailBlock) as blocked:
+        ring()
+    assert blocked.value.code == "CALL_LIMIT"
+
+
+def test_scheduled_retry_can_be_answered_early(world):
+    call_agent.mark_missed(ring())
+    retry_id = call_tools.schedule_retry_call(ops_ctx(), after_minutes=30)["call_id"]
+    world.script = [lambda ctx, _: call_tools.say(ctx, "नमस्ते दीदी।")]
+    assert call_agent.answer(retry_id).phase == "greeting"              # the evals runner answers right away
+    assert store.get_call(retry_id).status == "IN_PROGRESS"
+
+
+def test_retry_refused_when_not_needed(world):
+    assert call_tools.schedule_retry_call(ops_ctx(), 30)["ok"] is False   # no call today yet
+    call_id = ring()
+    assert call_tools.schedule_retry_call(ops_ctx(), 30)["ok"] is False   # still ringing
+    world.script = [lambda ctx, _: call_tools.say(ctx, "नमस्ते दीदी।")]
+    call_agent.answer(call_id)
+    call_tools.offer_menus(world.ctx)
+    call_tools.record_menu_choice(world.ctx, "pehla")
+    call_tools.end_call(world.ctx, "धन्यवाद दीदी।")
+    assert "already answered" in call_tools.schedule_retry_call(ops_ctx(), 30)["error"]
 
 
 # ---------------------------------------------------------------- routes
@@ -320,3 +397,13 @@ def test_call_routes(world):
 
     view = client.get(f"/api/call/{call_id}").json()
     assert view["status"] == "IN_PROGRESS" and [t["speaker"] for t in view["turns"]] == ["agent", "cook", "agent"]
+
+
+def test_decline_route(world):
+    client = TestClient(app)
+    call_id = ring()
+    assert client.post(f"/api/call/{call_id}/decline").json() == {"ok": True}
+    assert client.get("/api/call/current").json()["status"] == "MISSED"
+    assert client.post(f"/api/call/{call_id}/decline").status_code == 409
+    assert client.post("/api/call/999/decline").status_code == 404
+    assert world.summaries[0].status == "MISSED"

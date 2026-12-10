@@ -1,8 +1,11 @@
 """Call routes (PRD 9.4), used by P1's /call screen.
 
-Tonight: GET /api/call/current, POST /api/call/{call_id}/answer, POST /api/call/{call_id}/turn (JSON {text}),
-GET /api/call/{call_id}.
-Later: POST /api/call/{call_id}/decline, multipart `audio` on /turn.
+GET /api/call/current, POST /api/call/{call_id}/answer, POST /api/call/{call_id}/turn (JSON {text}),
+POST /api/call/{call_id}/decline (U1), GET /api/call/{call_id}.
+Later: multipart `audio` on /turn.
+
+/api/call/current can report status "SCHEDULED": a retry that will start ringing soon (demo: 30 s).
+Show it as "no call yet" (or "calling again soon"); it switches to RINGING by itself.
 
 Use full paths: this router has no prefix.
 
@@ -24,7 +27,7 @@ class TurnIn(BaseModel):
 
 class CurrentCall(BaseModel):
     call_id: int
-    status: str            # RINGING | IN_PROGRESS | ENDED | MISSED
+    status: str            # SCHEDULED | RINGING | IN_PROGRESS | ENDED | MISSED
     cook_name: Optional[str]
     salutation: str
 
@@ -52,6 +55,12 @@ def answer_call(call_id: int):
 @router.post("/api/call/{call_id}/turn", response_model=TurnResponse)
 def cook_turn(call_id: int, body: TurnIn):
     return _http(call_agent.handle_turn, call_id, body.text)
+
+
+@router.post("/api/call/{call_id}/decline")
+def decline_call(call_id: int) -> dict:
+    _http(call_agent.decline, call_id)
+    return {"ok": True}
 
 
 @router.get("/api/call/{call_id}")
