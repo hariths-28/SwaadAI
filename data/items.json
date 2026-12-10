@@ -1,0 +1,23 @@
+[
+  {"item_id":"atta","name_en":"Wheat flour","name_hi":"आटा","unit":"kg","aliases":["atta","aata","gehun ka atta","आटा"],"pack_size":5,"default_daily_use":0.5},
+  {"item_id":"rice","name_en":"Rice","name_hi":"चावल","unit":"kg","aliases":["chawal","chaawal","rice","चावल"],"pack_size":5,"default_daily_use":0.3},
+  {"item_id":"toor_dal","name_en":"Toor dal","name_hi":"अरहर दाल","unit":"kg","aliases":["dal","daal","arhar","toor","tuvar","अरहर","दाल"],"pack_size":1,"default_daily_use":0.1},
+  {"item_id":"moong_dal","name_en":"Moong dal","name_hi":"मूंग दाल","unit":"kg","aliases":["moong","mung","मूंग"],"pack_size":1,"default_daily_use":0.05},
+  {"item_id":"rajma","name_en":"Kidney beans","name_hi":"राजमा","unit":"kg","aliases":["rajma","राजमा"],"pack_size":1,"default_daily_use":0.03},
+  {"item_id":"chana","name_en":"Chickpeas","name_hi":"छोले","unit":"kg","aliases":["chana","chole","kabuli","छोले","चना"],"pack_size":1,"default_daily_use":0.03},
+  {"item_id":"potato","name_en":"Potato","name_hi":"आलू","unit":"kg","aliases":["aloo","alu","potato","आलू"],"pack_size":2,"default_daily_use":0.3},
+  {"item_id":"onion","name_en":"Onion","name_hi":"प्याज़","unit":"kg","aliases":["pyaaz","pyaz","kanda","onion","प्याज"],"pack_size":2,"default_daily_use":0.25},
+  {"item_id":"tomato","name_en":"Tomato","name_hi":"टमाटर","unit":"kg","aliases":["tamatar","tomato","टमाटर"],"pack_size":1,"default_daily_use":0.25},
+  {"item_id":"cauliflower","name_en":"Cauliflower","name_hi":"गोभी","unit":"pcs","aliases":["gobi","phool gobi","गोभी"],"pack_size":1,"default_daily_use":0.15},
+  {"item_id":"spinach","name_en":"Spinach","name_hi":"पालक","unit":"pack","aliases":["palak","पालक"],"pack_size":1,"default_daily_use":0.15},
+  {"item_id":"paneer","name_en":"Paneer","name_hi":"पनीर","unit":"g","aliases":["paneer","पनीर"],"pack_size":200,"default_daily_use":40},
+  {"item_id":"milk","name_en":"Milk","name_hi":"दूध","unit":"l","aliases":["doodh","milk","दूध"],"pack_size":1,"default_daily_use":1.0},
+  {"item_id":"curd","name_en":"Curd","name_hi":"दही","unit":"g","aliases":["dahi","curd","दही"],"pack_size":400,"default_daily_use":150},
+  {"item_id":"oil","name_en":"Cooking oil","name_hi":"तेल","unit":"l","aliases":["tel","oil","तेल"],"pack_size":1,"default_daily_use":0.05},
+  {"item_id":"ghee","name_en":"Ghee","name_hi":"घी","unit":"g","aliases":["ghee","घी"],"pack_size":500,"default_daily_use":15},
+  {"item_id":"salt","name_en":"Salt","name_hi":"नमक","unit":"kg","aliases":["namak","salt","नमक"],"pack_size":1,"default_daily_use":0.02},
+  {"item_id":"sugar","name_en":"Sugar","name_hi":"चीनी","unit":"kg","aliases":["cheeni","chini","sugar","चीनी"],"pack_size":1,"default_daily_use":0.03},
+  {"item_id":"besan","name_en":"Gram flour","name_hi":"बेसन","unit":"kg","aliases":["besan","बेसन"],"pack_size":1,"default_daily_use":0.03},
+  {"item_id":"eggs","name_en":"Eggs","name_hi":"अंडे","unit":"pcs","aliases":["anda","ande","eggs","अंडे"],"pack_size":12,"default_daily_use":2},
+  {"item_id":"chicken","name_en":"Chicken","name_hi":"चिकन","unit":"kg","aliases":["chicken","murga","चिकन"],"pack_size":1,"default_daily_use":0.1}
+]

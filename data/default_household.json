@@ -1,0 +1,27 @@
+{
+  "household": {
+    "id": 1,
+    "name": "Sharma family",
+    "cook_name": "Sunita",
+    "cook_salutation": "didi",
+    "cook_phone": "+91XXXXXXXXXX",
+    "call_time": "07:00",
+    "pincode": "632014",
+    "auto_limit_inr": 800,
+    "weekly_budget_inr": 2000,
+    "language": "hi"
+  },
+  "members": [
+    {"id": 1, "name": "Papa", "age": 48, "likes": ["rajma", "chole"], "dislikes": []},
+    {"id": 2, "name": "Mummy", "age": 45, "likes": ["palak_paneer"], "dislikes": ["puri"]},
+    {"id": 3, "name": "Nani", "age": 72, "likes": ["moong_dal"], "dislikes": []},
+    {"id": 4, "name": "Riya", "age": 10, "likes": ["aloo_sabzi", "jeera_rice"], "dislikes": ["besan_kadhi"]}
+  ],
+  "rules": [
+    {"member_id": 3, "type": "exclude_tag", "value": "added_sugar", "note": "Nani is diabetic"},
+    {"member_id": 2, "type": "exclude_tag", "value": "high_salt", "note": "Mummy: low salt"},
+    {"member_id": 4, "type": "exclude_tag", "value": "spicy", "note": "Riya: no spicy"},
+    {"member_id": null, "type": "weekday_exclude_tag", "value": "non_veg", "weekday": 1, "note": "No non-veg on Tuesday"},
+    {"member_id": null, "type": "weekday_exclude_tag", "value": "egg", "weekday": 1, "note": "No egg on Tuesday"}
+  ]
+}
