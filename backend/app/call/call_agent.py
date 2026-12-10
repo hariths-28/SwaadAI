@@ -11,9 +11,9 @@ that the cook declines, becomes MISSED and the waiting Ops run resumes with a MI
 its call_id, and starts RINGING after retry_delay_s() (demo 30 s). A SCHEDULED call can still be answered
 or marked missed directly; that is what the evals runner does.
 
-The Call agent runs SYNCHRONOUSLY inside the HTTP request (usually 2-5 s). If it produces no reply
-(LLM error, step limit), the cook still hears something: the greeting template on answer, or
-"माफ़ कीजिए, एक बार फिर से बोलिए?" on a turn, logged as `fallback`. The full fallback script is Thursday.
+The Call agent runs SYNCHRONOUSLY inside the HTTP request (usually 2-5 s). If it errors, produces no
+reply, or takes longer than agent_turn_timeout_s() (12 s), fallback_script.py takes over the rest of
+the call (U6): greet -> stock -> 1 question -> menus -> pick -> close, with no LLM. The trace shows it.
 
 P2's engine (agent.loop, agent.ops_agent) is imported inside functions, because P2's modules import
 ours (registry -> call_tools -> this file) and a top-level import would be circular.
@@ -111,17 +111,22 @@ def answer(call_id: int) -> TurnResponse:
                                                      focus_hi, call.note_for_cook)
 
     from app.agent import loop  # P2
+    from app.call import fallback_script
 
     # run_id is filled in by start_run once the agent_run row exists.
     ctx = ToolContext(run_id=0, root_run_id=call.root_run_id or 0, agent="call",
                       household_id=call.household_id, today=call.date, call_id=call_id)
-    run_id = loop.start_run("call", system_prompt, prompts.CALL_FIRST_MESSAGE, ctx,
-                            parent_run_id=call.root_run_id)
-    store.update_call(call_id, call_run_id=run_id)
     try:
-        loop.run_agent(run_id)
+        run_id = loop.start_run("call", system_prompt, prompts.CALL_FIRST_MESSAGE, ctx,
+                                parent_run_id=call.root_run_id)
+        store.update_call(call_id, call_run_id=run_id)
+        ok, reason = _run_with_timeout(loop.run_agent, run_id)
     except Exception as e:
-        store.trace_log(run_id, "call", "error", "call_agent", {"error": str(e)})
+        ok, reason = False, f"could not start the call agent: {e}"
+
+    if not ok or store.count_turns(call_id, "agent") == 0:
+        fallback_script.take_over(call_id, reason or "the call agent produced no greeting")
+        fallback_script.greet(call_id)
 
     fallback = (phrases.say("greet_focus", salutation, items_hi=" और ".join(focus_hi)) if focus_hi
                 else phrases.say("greet", salutation))
@@ -130,25 +135,59 @@ def answer(call_id: int) -> TurnResponse:
 
 def handle_turn(call_id: int, text: str) -> TurnResponse:
     call = store.get_call(call_id)
-    if call.status != "IN_PROGRESS" or not call.call_run_id:
+    if call.status != "IN_PROGRESS" or not (call.call_run_id or call.fallback):
         raise CallStateError(f"call {call_id} is {call.status}; answer it first" if call.status == "RINGING"
                              else f"call {call_id} is {call.status}")
 
+    from app.call import fallback_script
+
     text = (text or "").strip()[:COOK_TEXT_MAX]
     store.add_turn(call_id, "cook", text)
-    store.trace_log(call.call_run_id, "call", "heard", None, {"text": text, "call_id": call_id})
+    store.trace_log(call.call_run_id or call.root_run_id, "call", "heard", None, {"text": text, "call_id": call_id})
     before = store.count_turns(call_id, "agent")
 
-    from app.agent import loop  # P2
+    if not call.fallback:
+        from app.agent import loop  # P2
 
-    try:
-        loop.resume_agent(call.call_run_id, {"cook_said": text}, background=False)
-    except Exception as e:
-        store.trace_log(call.call_run_id, "call", "error", "call_agent", {"error": str(e)})
+        ok, reason = _run_with_timeout(loop.resume_agent, call.call_run_id, {"cook_said": text}, background=False)
+        if not ok or store.count_turns(call_id, "agent") <= before:
+            fallback_script.take_over(call_id, reason or "the call agent produced no reply")
+            call = store.get_call(call_id)
+    if call.fallback and store.count_turns(call_id, "agent") <= before:
+        fallback_script.handle(call_id, text)
 
     salutation = repo.get_household(call.household_id).get("cook_salutation", "didi")
     return _turn_response(call_id, transcript=text, agent_turns_before=before,
                           fallback_text=phrases.say("repeat", salutation))
+
+
+def agent_turn_timeout_s() -> float:
+    """How long the cook waits for the Call agent before the fallback script answers (PRD 11.3: 12 s)."""
+    return 12.0
+
+
+def _run_with_timeout(fn, *args, **kwargs) -> tuple[bool, str | None]:
+    """Run one Call-agent activation, but give up after agent_turn_timeout_s(). A run that is still going
+    afterwards can't talk over the script: every call tool refuses once the call is in fallback mode."""
+    outcome: dict = {}
+
+    def target():
+        try:
+            outcome["result"] = fn(*args, **kwargs)
+        except Exception as e:
+            outcome["error"] = e
+
+    limit = agent_turn_timeout_s()
+    worker = threading.Thread(target=target, daemon=True)
+    worker.start()
+    worker.join(limit)
+    if worker.is_alive():
+        return False, f"the call agent took longer than {limit:.0f} s"
+    if "error" in outcome:
+        return False, f"call agent error: {outcome['error']}"
+    if outcome.get("result") == "FAILED":
+        return False, "the call agent run failed"
+    return True, None
 
 
 def mark_missed(call_id: int, reason: str = "no answer") -> None:
