@@ -7,7 +7,7 @@ Ops path:  get_household -> get_pantry_status -> get_budget_status -> start_cook
            -> (MISSED: schedule_retry_call once, then notify_family + finish)
            -> build_reorder -> evaluate_order -> place_order | request_family_approval
            -> (approved: place_order, rejected: notify_family) -> finish
-Call path: say greeting -> record_stock -> offer_menus -> say menus -> record_menu_choice -> end_call
+Call path: say greeting -> record_stock -> get_uncertain_items (ask, max 2) -> offer_menus -> say menus -> record_menu_choice -> end_call
 Tools that don't exist in the registry yet are skipped, so the mock works with whatever is built.
 """
 import json
@@ -66,6 +66,23 @@ def _text_only(text: str) -> LLMReply:
 
 
 # ---------------------------------------------------------------- Ops policy
+_NEGATIVE = ("mat ", "nahi", "na lena", "don't", "dont", "no ", "avoid", "बंद", "मत")
+
+
+def _preference(comment: str | None) -> str | None:
+    """item_id when a family comment says not to buy/use an item ('is hafte paneer mat lena')."""
+    text = (comment or "").lower() + " "
+    if not any(w in text for w in _NEGATIVE):
+        return None
+    try:
+        from app.call.cook_persona import _item_words
+        for item_id, words in _item_words().items():
+            if any(w in text for w in words):
+                return item_id
+    except Exception:
+        pass
+    return None
+
 def _ops(hist, available: set[str]) -> LLMReply:
     def has(n): return n in available
     def done(n): return _count(hist, n) > 0
@@ -100,8 +117,8 @@ def _ops(hist, available: set[str]) -> LLMReply:
             return _reply("Cook unreachable twice. Telling the family; no order today.", "notify_family",
                           {"message": "The cook could not be reached today, so no order was placed. "
                                       "Please check the pantry and menu with her.", "kind": "warning"})
-        return _reply("", "finish", {"summary_en": "The cook did not answer after one retry. "
-                                                  "The family was notified and no order was placed."})
+        told = " The family was notified." if done("notify_family") else ""
+        return _reply("", "finish", {"summary_en": f"The cook could not be reached, so no order was placed.{told}"})
 
     # cook said something the family should know
     if (call_res and call_res.get("notes_for_family") and has("notify_family")
@@ -128,6 +145,10 @@ def _ops(hist, available: set[str]) -> LLMReply:
 
     if asked:                                            # family answered
         answer = asked[1]
+        pref = _preference(answer.get("comment"))
+        if pref and has("propose_rule") and not done("propose_rule"):
+            return _reply("The family stated a preference. Proposing a rule for them to accept.", "propose_rule",
+                          {"type": "exclude_ingredient", "value": pref, "reason": str(answer.get("comment"))[:190]})
         if answer.get("approved") and not placed:
             return _reply("The family approved. Placing the order.", "place_order", {"draft_id": draft_id})
         if not answer.get("approved") and has("notify_family") and not done("notify_family"):
@@ -157,32 +178,47 @@ def _ops(hist, available: set[str]) -> LLMReply:
 
 # ---------------------------------------------------------------- Call policy
 def _call(hist, messages, available: set[str]) -> LLMReply:
+    """Follows the real Call prompt: greet -> record_stock -> get_uncertain_items (ask, max 2) ->
+    offer_menus -> read menus -> record_menu_choice -> end_call."""
     def done(n): return _count(hist, n) > 0
 
+    # Is the cook's reply to the last `say` the newest message? (resume payload {"cook_said": ...})
     cook_said = None
-    for m in reversed(messages):                         # latest resume payload from the cook
-        if m.get("role") == "tool":
-            try:
-                p = json.loads(m.get("content") or "{}")
-            except json.JSONDecodeError:
-                continue
-            if isinstance(p, dict) and "cook_said" in p:
-                cook_said = p["cook_said"]
-                break
+    if messages and messages[-1].get("role") == "tool":
+        try:
+            p = json.loads(messages[-1].get("content") or "{}")
+            cook_said = p.get("cook_said") if isinstance(p, dict) else None
+        except json.JSONDecodeError:
+            pass
+    last = hist[-1] if hist else None
 
-    spoke = _count(hist, "say")
-    if spoke == 0:
-        return _reply("", "say", {"text_hi": "नमस्ते! आज घर में कौन सा सामान कम है?"})
-    if "record_stock" in available and not done("record_stock") and cook_said:
-        return _reply("", "record_stock", {"cook_text": cook_said})
-    if "offer_menus" in available and not done("offer_menus"):
+    if not hist:
+        return _reply("", "say", {"text_hi": "नमस्ते दीदी! आज घर में कौन सा सामान कम है?"})
+
+    if cook_said is not None:
+        if done("offer_menus") and "record_menu_choice" in available:
+            return _reply("", "record_menu_choice", {"cook_text": cook_said})
+        if "record_stock" in available:
+            return _reply("", "record_stock", {"cook_text": cook_said})
+        return _reply("", "end_call", {"text_hi": "ठीक है दीदी, धन्यवाद!"})
+
+    name, _, res = last
+    if name == "record_stock" and "get_uncertain_items" in available:
+        return _reply("", "get_uncertain_items", {})
+    if name == "get_uncertain_items":
+        items = res.get("items") or []
+        if items:
+            return _reply("", "say", {"text_hi": f"{items[0].get('name_hi', 'सामान')} कितना बचा है दीदी?"})
+        if "offer_menus" in available:
+            return _reply("", "offer_menus", {})
+    if name == "record_stock" and "offer_menus" in available:
         return _reply("", "offer_menus", {})
-    menus = (_last(hist, "offer_menus") or ({}, {}))[1].get("menus", [])
-    if menus and spoke == 1:
+    if name == "offer_menus":
+        menus = res.get("menus") or []
         lines = " ".join(f"{m['index']}. {m.get('main_hi', '')}" for m in menus[:3])
         return _reply("", "say", {"text_hi": f"आज के लिए ये विकल्प हैं: {lines}। कौन सा बनाएँगी?"})
-    if "record_menu_choice" in available and not done("record_menu_choice") and cook_said:
-        return _reply("", "record_menu_choice", {"cook_text": cook_said})
+    if name == "record_menu_choice" and res.get("chosen_index") is None and _count(hist, "record_menu_choice") < 2:
+        return _reply("", "say", {"text_hi": "माफ़ कीजिए, पहला, दूसरा या तीसरा बोलिए?"})
     return _reply("", "end_call", {"text_hi": "ठीक है दीदी, धन्यवाद!"})
 
 

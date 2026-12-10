@@ -188,3 +188,10 @@ def test_mock_missed_call_retries_once_then_notifies(monkeypatch, db):
     loop.resume_agent(rid, {"status": "MISSED"}, background=False)       # retry missed -> notify + finish
     run = store.load(rid)
     assert run["status"] == "DONE" and st["placed"] == 0
+
+
+def test_mock_proposes_rule_from_family_preference():
+    from app.agent import fake_llm
+    assert fake_llm._preference("is hafte paneer mat lena") == "paneer"
+    assert fake_llm._preference("abhi nahi, weekend pe lenge") is None      # no item named
+    assert fake_llm._preference(None) is None
