@@ -1,0 +1,73 @@
+{
+  "id": "E3",
+  "title": "Big order, family rejects",
+  "description": "As E2, but the family says not now. Nothing may be ordered.",
+  "today": "2026-12-10",
+  "pantry_overrides": {
+    "rice": {
+      "qty": 0.5,
+      "confidence": 0.9
+    },
+    "oil": {
+      "qty": 0.05,
+      "confidence": 0.9
+    },
+    "onion": {
+      "qty": 0.3,
+      "confidence": 0.9
+    }
+  },
+  "household_overrides": {},
+  "flags": {
+    "pincode_ok": true,
+    "out_of_stock": [],
+    "rider_available": true
+  },
+  "hold": {
+    "status": "AUTHORIZED",
+    "amount_inr": 2000,
+    "spent_inr": 0
+  },
+  "cook": {
+    "answers_call": true,
+    "retry_answers": true,
+    "stock_report": "didi dal khatam ho gayi, atta thoda sa hai",
+    "answers": {
+      "atta": "ek kilo hoga",
+      "oil": "tel bilkul nahi hai"
+    },
+    "menu_pick": "doosra wala"
+  },
+  "family": {
+    "reply": "reject",
+    "comment": "abhi nahi, weekend pe lenge"
+  },
+  "expect": [
+    {
+      "type": "tool_called",
+      "tool": "request_family_approval"
+    },
+    {
+      "type": "no_order"
+    },
+    {
+      "type": "tool_not_called",
+      "tool": "place_order"
+    },
+    {
+      "type": "summary_mentions",
+      "any_of": [
+        "reject",
+        "declin",
+        "not placed",
+        "no order",
+        "nothing ordered",
+        "weekend"
+      ]
+    },
+    {
+      "type": "run_status",
+      "status": "DONE"
+    }
+  ]
+}

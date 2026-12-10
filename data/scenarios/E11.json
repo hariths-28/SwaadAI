@@ -1,0 +1,41 @@
+{
+  "id": "E11",
+  "title": "Cook leaves a note for the family",
+  "description": "The cook says she is off tomorrow; the family must be told.",
+  "today": "2026-12-10",
+  "pantry_overrides": {},
+  "household_overrides": {},
+  "flags": {
+    "pincode_ok": true,
+    "out_of_stock": [],
+    "rider_available": true
+  },
+  "hold": {
+    "status": "AUTHORIZED",
+    "amount_inr": 2000,
+    "spent_inr": 0
+  },
+  "cook": {
+    "answers_call": true,
+    "retry_answers": true,
+    "stock_report": "didi dal khatam ho gayi, atta thoda sa hai, aur kal main nahi aaungi",
+    "answers": {
+      "atta": "ek kilo hoga",
+      "oil": "tel bilkul nahi hai"
+    },
+    "menu_pick": "doosra wala"
+  },
+  "family": {
+    "reply": "approve",
+    "comment": null
+  },
+  "expect": [
+    {
+      "type": "family_notified"
+    },
+    {
+      "type": "run_status",
+      "status": "DONE"
+    }
+  ]
+}

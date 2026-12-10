@@ -46,6 +46,8 @@ class TraceEvent(Base):
 class EvalResult(Base):
     __tablename__ = "eval_result"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    eval_id: Mapped[int] = mapped_column(Integer, default=0, index=True)
+    run_no: Mapped[int] = mapped_column(Integer, default=1)
     scenario: Mapped[str] = mapped_column(String(80))
     passed: Mapped[bool] = mapped_column(Boolean, default=False)
     details: Mapped[dict] = mapped_column(JSON, default=dict)

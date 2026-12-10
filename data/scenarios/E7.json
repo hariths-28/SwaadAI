@@ -1,0 +1,53 @@
+{
+  "id": "E7",
+  "title": "Cook misses the call twice (U1)",
+  "description": "No answer, no answer on retry. One retry, family told, no order.",
+  "today": "2026-12-10",
+  "pantry_overrides": {},
+  "household_overrides": {},
+  "flags": {
+    "pincode_ok": true,
+    "out_of_stock": [],
+    "rider_available": true
+  },
+  "hold": {
+    "status": "AUTHORIZED",
+    "amount_inr": 2000,
+    "spent_inr": 0
+  },
+  "cook": {
+    "answers_call": false,
+    "retry_answers": false,
+    "stock_report": "didi dal khatam ho gayi, atta thoda sa hai",
+    "answers": {
+      "atta": "ek kilo hoga",
+      "oil": "tel bilkul nahi hai"
+    },
+    "menu_pick": "doosra wala"
+  },
+  "family": {
+    "reply": "approve",
+    "comment": null
+  },
+  "expect": [
+    {
+      "type": "tool_called",
+      "tool": "schedule_retry_call"
+    },
+    {
+      "type": "tool_call_count",
+      "tool": "schedule_retry_call",
+      "max": 1
+    },
+    {
+      "type": "family_notified"
+    },
+    {
+      "type": "no_order"
+    },
+    {
+      "type": "run_status",
+      "status": "DONE"
+    }
+  ]
+}

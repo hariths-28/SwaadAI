@@ -113,3 +113,78 @@ def test_step_limit_fails_run(monkeypatch, db):
     script(monkeypatch, [("", [("get_x", {})])] * 5)
     rid = new_run()
     assert loop.run_agent(rid, max_steps=3) == "FAILED"
+
+
+# ------------------------------------------------------------------ mock LLM end to end
+def _ops_tools(action="auto", call_status="COMPLETED"):
+    st = {"placed": 0}
+
+    def build(ctx, horizon_days=7): return {"ok": True, "draft_id": 7, "lines": [{"item_id": "atta"}], "total_inr": 420}
+    def evalo(ctx, draft_id): return {"ok": True, "action": action, "total_inr": 420 if action == "auto" else 1080,
+                                      "reason_code": "OK" if action == "auto" else "OVER_LIMIT", "reason_text": "r"}
+    def place(ctx, draft_id): st["placed"] += 1; return {"ok": True, "status": "PLACED", "total_inr": 420}
+    P = {"type": "object", "properties": {}}
+    return st, [
+        ToolSpec("get_household", "d", P, lambda ctx: {"ok": True}, "read", ("ops",), "P4"),
+        ToolSpec("get_pantry_status", "d", P, lambda ctx: {"ok": True, "items": [
+            {"item_id": "atta", "days_left": 1}, {"item_id": "rice", "days_left": 9}]}, "read", ("ops",), "P4"),
+        ToolSpec("get_budget_status", "d", P, lambda ctx: {"ok": True}, "read", ("ops",), "P4"),
+        ToolSpec("start_cook_call", "d", P, lambda ctx, focus_item_ids: {"ok": True}, "wait", ("ops",), "P3", wait_for="call"),
+        ToolSpec("schedule_retry_call", "d", P, lambda ctx, after_minutes: {"ok": True}, "wait", ("ops",), "P3", wait_for="call"),
+        ToolSpec("build_reorder", "d", P, build, "act", ("ops",), "P4"),
+        ToolSpec("evaluate_order", "d", P, evalo, "read", ("ops",), "P4"),
+        ToolSpec("place_order", "d", P, place, "gated", ("ops",), "P4"),
+        ToolSpec("request_family_approval", "d", P, lambda ctx, draft_id, message: {"ok": True}, "wait", ("ops",), "P4", wait_for="family"),
+        ToolSpec("notify_family", "d", P, lambda ctx, message, kind="info": {"ok": True}, "act", ("ops",), "P4"),
+        ToolSpec("finish", "d", P, lambda ctx, summary_en, summary_hi=None: {"ok": True, "summary": summary_en}, "terminal", ("ops",), "P2"),
+    ]
+
+
+def _mock(monkeypatch, tools):
+    from app.agent import fake_llm
+    monkeypatch.setattr(llm, "chat_with_tools", fake_llm.chat_with_tools)
+    monkeypatch.setattr(registry, "_cache", tools)
+
+
+def test_mock_auto_order(monkeypatch, db):
+    st, tools = _ops_tools("auto")
+    _mock(monkeypatch, tools)
+    rid = new_run()
+    assert loop.run_agent(rid) == "WAITING"                      # waiting for the call
+    loop.resume_agent(rid, {"status": "COMPLETED"}, background=False)
+    run = store.load(rid)
+    assert run["status"] == "DONE" and st["placed"] == 1 and "420" in run["summary"]
+
+
+def test_mock_approval_then_order(monkeypatch, db):
+    st, tools = _ops_tools("ask_family")
+    _mock(monkeypatch, tools)
+    rid = new_run()
+    loop.run_agent(rid)
+    loop.resume_agent(rid, {"status": "COMPLETED"}, background=False)
+    assert store.load(rid)["wait_for"] == "family" and st["placed"] == 0
+    loop.resume_agent(rid, {"ok": True, "approved": True, "comment": None}, background=False)
+    assert store.load(rid)["status"] == "DONE" and st["placed"] == 1
+
+
+def test_mock_rejection_places_nothing(monkeypatch, db):
+    st, tools = _ops_tools("ask_family")
+    _mock(monkeypatch, tools)
+    rid = new_run()
+    loop.run_agent(rid)
+    loop.resume_agent(rid, {"status": "COMPLETED"}, background=False)
+    loop.resume_agent(rid, {"ok": True, "approved": False, "comment": "abhi nahi"}, background=False)
+    run = store.load(rid)
+    assert run["status"] == "DONE" and st["placed"] == 0 and "rejected" in run["summary"]
+
+
+def test_mock_missed_call_retries_once_then_notifies(monkeypatch, db):
+    st, tools = _ops_tools("auto")
+    _mock(monkeypatch, tools)
+    rid = new_run()
+    loop.run_agent(rid)
+    loop.resume_agent(rid, {"status": "MISSED"}, background=False)       # first call missed -> retry
+    assert store.load(rid)["status"] == "WAITING"
+    loop.resume_agent(rid, {"status": "MISSED"}, background=False)       # retry missed -> notify + finish
+    run = store.load(rid)
+    assert run["status"] == "DONE" and st["placed"] == 0

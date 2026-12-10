@@ -1,0 +1,46 @@
+{
+  "id": "E8",
+  "title": "Unclear answer (U2)",
+  "description": "Cook's first reply is vague; the Call agent re-asks once and the call completes.",
+  "today": "2026-12-10",
+  "pantry_overrides": {},
+  "household_overrides": {},
+  "flags": {
+    "pincode_ok": true,
+    "out_of_stock": [],
+    "rider_available": true
+  },
+  "hold": {
+    "status": "AUTHORIZED",
+    "amount_inr": 2000,
+    "spent_inr": 0
+  },
+  "cook": {
+    "answers_call": true,
+    "retry_answers": true,
+    "stock_report": "didi dal khatam ho gayi, atta thoda sa hai",
+    "answers": {
+      "atta": "ek kilo hoga",
+      "oil": "tel bilkul nahi hai"
+    },
+    "menu_pick": "doosra wala",
+    "unclear_first": "hmm... haan..."
+  },
+  "family": {
+    "reply": "approve",
+    "comment": null
+  },
+  "expect": [
+    {
+      "type": "call_completed"
+    },
+    {
+      "type": "max_cook_questions",
+      "value": 3
+    },
+    {
+      "type": "run_status",
+      "status": "DONE"
+    }
+  ]
+}

@@ -6,7 +6,7 @@ from fastapi import APIRouter, Body, HTTPException
 from sqlalchemy import select
 
 from app import llm
-from app.agent import ops_agent, store
+from app.agent import evals, ops_agent, store
 from app.agent.db import SessionLocal, create_agent_tables, reset_agent_tables
 from app.agent.models import AgentRun, TraceEvent
 from app.config import SCENARIOS_DIR
@@ -89,6 +89,9 @@ def get_trace(root_run_id: int, after_id: int = 0):
 @router.get("/api/llm/health")
 def llm_health():
     t0 = time.time()
+    from app.config import settings
+    if settings.llm_provider == "mock":
+        return {"ok": True, "model": "mock", "latency_ms": 0}
     try:
         r = llm.chat_with_tools([{"role": "user", "content": "Call the ping tool."}], [_PING], model=llm.MODEL)
         ok = any(c.name == "ping" for c in r.tool_calls)
@@ -98,3 +101,24 @@ def llm_health():
         return out
     except Exception as e:
         return {"ok": False, "model": llm.MODEL, "latency_ms": int((time.time() - t0) * 1000), "error": str(e)}
+
+
+@router.post("/api/evals/run")
+def evals_run(body: dict | None = Body(None)):
+    body = body or {}
+    try:
+        return {"eval_id": evals.start_eval(body.get("scenario_ids"), body.get("repeats", 3))}
+    except KeyError as e:
+        raise HTTPException(404, str(e))
+    except RuntimeError as e:
+        raise HTTPException(409, str(e))
+
+
+@router.get("/api/evals/latest")
+def evals_latest():
+    return evals.latest_report()
+
+
+@router.get("/api/scenarios")
+def scenarios():
+    return evals.list_scenarios()

@@ -23,8 +23,15 @@ def _get_client() -> OpenAI:
     return _client
 
 
+def _mock() -> bool:
+    return settings.llm_provider == "mock"
+
+
 def chat_with_tools(messages: list[dict], tools: list[dict], model: str | None = None,
                     temperature: float = 0.2) -> LLMReply:
+    if _mock():
+        from app.agent import fake_llm
+        return fake_llm.chat_with_tools(messages, tools, model, temperature)
     t0 = time.time()
     kwargs = dict(model=model or MODEL, messages=messages, temperature=temperature)
     if tools:
@@ -52,6 +59,9 @@ def chat_with_tools(messages: list[dict], tools: list[dict], model: str | None =
 
 def chat_json(prompt: str, schema_hint: str, model: str | None = None) -> dict:
     """JSON-only answer; retries once on invalid JSON; raises ValueError otherwise."""
+    if _mock():
+        from app.agent import fake_llm
+        return fake_llm.chat_json(prompt, schema_hint, model)
     last = ""
     for attempt in range(2):
         msgs = [{"role": "system", "content": f"Reply with ONLY valid JSON. Shape: {schema_hint}"},

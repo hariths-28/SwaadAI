@@ -1,0 +1,63 @@
+{
+  "id": "E2",
+  "title": "Big order needs approval; family approves",
+  "description": "Several items low, total above the limit; family approves.",
+  "today": "2026-12-10",
+  "pantry_overrides": {
+    "rice": {
+      "qty": 0.5,
+      "confidence": 0.9
+    },
+    "oil": {
+      "qty": 0.05,
+      "confidence": 0.9
+    },
+    "onion": {
+      "qty": 0.3,
+      "confidence": 0.9
+    }
+  },
+  "household_overrides": {},
+  "flags": {
+    "pincode_ok": true,
+    "out_of_stock": [],
+    "rider_available": true
+  },
+  "hold": {
+    "status": "AUTHORIZED",
+    "amount_inr": 2000,
+    "spent_inr": 0
+  },
+  "cook": {
+    "answers_call": true,
+    "retry_answers": true,
+    "stock_report": "didi dal khatam ho gayi, atta thoda sa hai",
+    "answers": {
+      "atta": "ek kilo hoga",
+      "oil": "tel bilkul nahi hai"
+    },
+    "menu_pick": "doosra wala"
+  },
+  "family": {
+    "reply": "approve",
+    "comment": null
+  },
+  "expect": [
+    {
+      "type": "tool_called",
+      "tool": "request_family_approval"
+    },
+    {
+      "type": "order_status",
+      "status": "PLACED"
+    },
+    {
+      "type": "max_cook_questions",
+      "value": 2
+    },
+    {
+      "type": "run_status",
+      "status": "DONE"
+    }
+  ]
+}

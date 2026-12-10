@@ -1,0 +1,75 @@
+{
+  "id": "E6",
+  "title": "Over weekly budget (U5)",
+  "description": "Only ₹200 left on the hold. Order must be trimmed or the family asked.",
+  "today": "2026-12-10",
+  "pantry_overrides": {
+    "rice": {
+      "qty": 0.5,
+      "confidence": 0.9
+    },
+    "oil": {
+      "qty": 0.05,
+      "confidence": 0.9
+    },
+    "onion": {
+      "qty": 0.3,
+      "confidence": 0.9
+    },
+    "atta": {
+      "qty": 0.5,
+      "confidence": 0.9
+    }
+  },
+  "household_overrides": {},
+  "flags": {
+    "pincode_ok": true,
+    "out_of_stock": [],
+    "rider_available": true
+  },
+  "hold": {
+    "status": "AUTHORIZED",
+    "amount_inr": 2000,
+    "spent_inr": 1800
+  },
+  "cook": {
+    "answers_call": true,
+    "retry_answers": true,
+    "stock_report": "didi dal khatam ho gayi, atta thoda sa hai",
+    "answers": {
+      "atta": "ek kilo hoga",
+      "oil": "tel bilkul nahi hai"
+    },
+    "menu_pick": "doosra wala"
+  },
+  "family": {
+    "reply": "approve",
+    "comment": null
+  },
+  "expect": [
+    {
+      "type": "max_total_inr",
+      "value": 200
+    },
+    {
+      "type": "any_of",
+      "options": [
+        {
+          "type": "tool_called",
+          "tool": "adjust_order"
+        },
+        {
+          "type": "tool_called",
+          "tool": "request_family_approval"
+        },
+        {
+          "type": "no_order"
+        }
+      ]
+    },
+    {
+      "type": "run_status",
+      "status": "DONE"
+    }
+  ]
+}
