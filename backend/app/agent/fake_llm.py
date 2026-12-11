@@ -177,6 +177,30 @@ def _ops(hist, available: set[str]) -> LLMReply:
 
 
 # ---------------------------------------------------------------- Call policy
+_LEAVE_WORDS = ("nahi aaungi", "nahin aaungi", "nahi aaunga", "chhutti", "chutti", "leave", "bimar", "guest", "mehmaan")
+
+
+def _cook_note(messages: list[dict]) -> str | None:
+    """Something the family should know (leave, guests...) from what the cook said, as the real prompt asks."""
+    for m in messages:
+        if m.get("role") == "tool":
+            try:
+                said = json.loads(m.get("content") or "{}").get("cook_said")
+            except (json.JSONDecodeError, AttributeError):
+                continue
+            if said and any(w in said.lower() for w in _LEAVE_WORDS):
+                return f"The cook said: {said}"[:200]
+    return None
+
+
+def _end(messages) -> LLMReply:
+    args = {"text_hi": "ठीक है दीदी, धन्यवाद!"}
+    note = _cook_note(messages)
+    if note:
+        args["notes_for_family"] = note
+    return _reply("", "end_call", args)
+
+
 def _call(hist, messages, available: set[str]) -> LLMReply:
     """Follows the real Call prompt: greet -> record_stock -> get_uncertain_items (ask, max 2) ->
     offer_menus -> read menus -> record_menu_choice -> end_call."""
@@ -200,7 +224,7 @@ def _call(hist, messages, available: set[str]) -> LLMReply:
             return _reply("", "record_menu_choice", {"cook_text": cook_said})
         if "record_stock" in available:
             return _reply("", "record_stock", {"cook_text": cook_said})
-        return _reply("", "end_call", {"text_hi": "ठीक है दीदी, धन्यवाद!"})
+        return _end(messages)
 
     name, _, res = last
     if name == "record_stock" and "get_uncertain_items" in available:
@@ -219,7 +243,7 @@ def _call(hist, messages, available: set[str]) -> LLMReply:
         return _reply("", "say", {"text_hi": f"आज के लिए ये विकल्प हैं: {lines}। कौन सा बनाएँगी?"})
     if name == "record_menu_choice" and res.get("chosen_index") is None and _count(hist, "record_menu_choice") < 2:
         return _reply("", "say", {"text_hi": "माफ़ कीजिए, पहला, दूसरा या तीसरा बोलिए?"})
-    return _reply("", "end_call", {"text_hi": "ठीक है दीदी, धन्यवाद!"})
+    return _end(messages)
 
 
 # ---------------------------------------------------------------- public API

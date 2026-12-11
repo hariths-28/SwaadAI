@@ -195,3 +195,10 @@ def test_mock_proposes_rule_from_family_preference():
     assert fake_llm._preference("is hafte paneer mat lena") == "paneer"
     assert fake_llm._preference("abhi nahi, weekend pe lenge") is None      # no item named
     assert fake_llm._preference(None) is None
+
+
+def test_mock_call_passes_cook_leave_note_to_end_call():
+    from app.agent import fake_llm
+    said = [{"role": "tool", "content": '{"cook_said": "dal khatam, aur kal main nahi aaungi"}'}]
+    assert "kal main nahi aaungi" in fake_llm._cook_note(said)
+    assert fake_llm._cook_note([{"role": "tool", "content": '{"cook_said": "atta thoda sa hai"}'}]) is None

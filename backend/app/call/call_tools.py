@@ -158,7 +158,7 @@ def save_stock(call, cook_text: str, hid: int, today: str) -> parse.ParseResult:
 
 def uncertain_items(call, hid: int, today: str, max_q: int) -> list:
     """Pantry items worth asking about (P4's pick_questions), minus what the cook already reported."""
-    pantry = repo.get_pantry(hid)
+    pantry = repo.get_pantry_current(today, hid)      # decayed to today, as build_reorder sees it
     candidates = rules_brain.allowed_dishes(repo.get_dishes(), repo.get_members(hid), repo.get_rules(hid), today)
     already = sorted({r["item_id"] for r in call.stock_reports_json})
     ids = pantry_brain.pick_questions(pantry, candidates, already, max_q=max_q)

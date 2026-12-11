@@ -105,7 +105,7 @@ def pick_questions(
         item for item in pantry
         if item.item_id in relevant_ids
         and item.item_id not in excluded
-        and item.confidence < 0.6
+        and item.confidence < 0.7     # same bar as decide(): below it the family gets asked
         and item.days_left < 4
     ]
     candidates.sort(key=lambda item: (item.confidence, item.days_left, item.item_id))
