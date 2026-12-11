@@ -343,6 +343,18 @@ def test_say_validation(world):
     assert call_tools.say(ctx, "ठीक है।")["ok"] is True
 
 
+def test_bare_answer_after_a_question_records_that_item(world):
+    # Found by the mock morning over HTTP: "ek kilo hoga" after "आलू कितना बचा है?" was lost and re-asked.
+    call_id = ring()
+    world.script = [GREET]
+    call_agent.answer(call_id)
+    call_tools.say(world.ctx, "दीदी, आलू कितना बचा है?")
+    store.add_turn(call_id, "cook", "ek kilo hoga")
+    result = call_tools.record_stock(world.ctx, "ek kilo hoga")
+    assert [(u["item_id"], u["qty"], u["unit"]) for u in result["updated"]] == [("potato", 1.0, "kg")]
+    assert {r["item_id"] for r in store.get_call(call_id).stock_reports_json} == {"potato"}
+
+
 def test_questions_capped_at_two(world):
     call_id = ring()
     world.script = [GREET]
@@ -487,4 +499,32 @@ def test_decline_route(world):
     assert client.get("/api/call/current").json()["status"] == "MISSED"
     assert client.post(f"/api/call/{call_id}/decline").status_code == 409
     assert client.post("/api/call/999/decline").status_code == 404
+    assert world.summaries[0].status == "MISSED"
+
+
+# ---------------------------------------------------------------- terminal cook phone
+
+def test_cook_phone_answers_talks_and_picks_a_menu(world):
+    from app.call.cook_phone import Phone
+
+    call_id = ring()
+    world.script = [GREET,
+                    lambda ctx, cook: call_tools.say(ctx, call_tools.offer_menus(ctx)["read_out"]),
+                    lambda ctx, cook: (call_tools.record_menu_choice(ctx, cook),
+                                       call_tools.end_call(ctx, "ठीक है, धन्यवाद दीदी।"))]
+    answers, said = iter(["", "dal khatam ho gayi", "2"]), []
+    phone = Phone(TestClient(app), ask=lambda _: next(answers), say=said.append, poll_s=0)
+    call = phone.wait_for_ring(timeout_s=1)
+    assert call["call_id"] == call_id
+    final = phone.take_call(call)
+    assert final["done"] and final["chosen_menu_index"] == 2               # "2" was sent as "दूसरा वाला"
+    assert any("[2] राजमा" in line for line in said) and "\n📴 Call ended." in said
+
+
+def test_cook_phone_can_decline(world):
+    from app.call.cook_phone import Phone
+
+    ring()
+    phone = Phone(TestClient(app), ask=lambda _: "d", say=lambda *_: None, poll_s=0)
+    assert phone.take_call(phone.wait_for_ring(timeout_s=1)) is None
     assert world.summaries[0].status == "MISSED"
