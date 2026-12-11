@@ -146,7 +146,9 @@ SCHEDULE_RETRY_CALL_PARAMS = {
 
 def save_stock(call, cook_text: str, hid: int, today: str) -> parse.ParseResult:
     """Parse what the cook said, update the pantry and remember the reports on the call row."""
-    parsed = parse.parse_stock_detailed(cook_text)
+    last = store.latest_agent_turn(call.id)
+    asked = parse.asked_item(last.text) if last and not call.menus_json else None
+    parsed = parse.parse_stock_detailed(cook_text, asked_item_id=asked)
     if parsed.reports:
         pantry = repo.get_pantry(hid)
         repo.save_pantry(pantry_brain.apply_reports(pantry, parsed.reports, today), source="cook", hid=hid)

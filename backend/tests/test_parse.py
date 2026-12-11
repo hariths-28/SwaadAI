@@ -211,3 +211,62 @@ def test_parse_eval_reads_the_real_file():
 
     totals = parse_eval.run(parse_eval.load(), keywords_only=True)
     assert totals["sentences"] >= 5 and totals["items_expected"] > 0
+
+
+# ---------------------------------------------------------------- answers that don't name the item
+
+@pytest.mark.parametrize("answer,expected", [
+    ("ek kilo hoga", (1.0, "kg", None)),
+    ("thoda sa hai", (None, None, "low")),
+    ("bilkul nahi hai", (0.0, "kg", "empty")),
+    ("500 gram", (0.5, "kg", None)),
+])
+def test_bare_answer_counts_for_the_item_just_asked(answer, expected):
+    [r] = parse.parse_stock_detailed(answer, asked_item_id="atta").reports
+    assert (r.item_id, r.qty, r.unit, r.level) == ("atta", *expected)
+
+
+def test_named_item_wins_over_the_asked_one():
+    reports = parse.parse_stock_detailed("chawal khatam hai", asked_item_id="atta").reports
+    assert [r.item_id for r in reports] == ["rice"]
+
+
+def test_asked_item_ignores_requests_and_unknowns():
+    assert parse.parse_stock_detailed("10 kilo mangwa do", asked_item_id="ghee").reports == []
+    assert parse.parse_stock_detailed("pata nahi", asked_item_id="atta").reports == []
+    assert parse.parse_stock_detailed("ek kilo", asked_item_id="biscuit").reports == []
+
+
+@pytest.mark.parametrize("agent_text,expected", [
+    ("दीदी, आटा कितना बचा है?", "atta"),
+    ("टमाटर कितना बचा है दीदी?", "tomato"),
+    ("नमस्ते दीदी, आज आटा और अरहर दाल कितना बचा है?", None),     # two items: no guess
+    ("आज के लिए तीन विकल्प हैं।", None),
+])
+def test_asked_item(agent_text, expected):
+    assert parse.asked_item(agent_text) == expected
+
+
+# ---------------------------------------------------------------- more ways cooks say amounts
+
+@pytest.mark.parametrize("text,item_id,expected", [
+    ("tel ek kilo hai", "oil", (1.0, "l", None)),                       # weight for a liquid
+    ("doodh aadha kilo", "milk", (0.5, "l", None)),
+    ("dahi aadha litre hai", None, None),                                # curd isn't in this test slice
+    ("atta dedh kilo bacha hai", "atta", (1.5, "kg", None)),
+    ("chawal paav kilo", "rice", (0.25, "kg", None)),
+    ("paneer 250 gram", "paneer", (250.0, "g", None)),
+    ("paneer do dabba hai", "paneer", (400.0, "g", None)),             # dabba = pack
+    ("dal khatam hone wali hai", "toor_dal", (None, None, "low")),     # about to run out, not empty
+    ("aloo jaldi khatam ho jayega", "potato", (None, None, "low")),
+    ("दाल खत्म होने वाली है", "toor_dal", (None, None, "low")),
+    ("pyaaz khatm", "onion", (0.0, "kg", "empty")),
+    ("tamatar thora sa", "tomato", (None, None, "low")),
+])
+def test_more_phrasings(text, item_id, expected):
+    reports = parse.parse_stock(text)
+    if item_id is None:
+        assert reports == []
+        return
+    [r] = reports
+    assert (r.item_id, r.qty, r.unit, r.level) == (item_id, *expected)

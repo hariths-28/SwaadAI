@@ -76,6 +76,11 @@ _LEVEL_WORDS = {
 }
 _LEVEL_PATTERNS = {level: _pattern(words) for level, words in _LEVEL_WORDS.items()}
 
+# "about to run out": low, even though the sentence contains "khatam".
+_SOON_PATTERN = _pattern(["hone wala", "hone vala", "hone wali", "hone waala", "ho jayega", "ho jaega", "ho jaayega",
+                          "ho jayegi", "jaldi khatam", "khatam hone", "khatm hone",
+                          "होने वाला", "होने वाली", "हो जाएगा", "हो जायेगा", "हो जाएगी", "जल्दी खत्म"])
+
 # "pata nahi" = "don't know": not a stock level.
 _UNKNOWN_PATTERN = _pattern(["pata nahi", "pta nahi", "pata nahin", "maloom nahi", "malum nahi",
                              "पता नहीं", "मालूम नहीं"])
@@ -93,11 +98,11 @@ _NUMBER_WORDS = {
     "आधा": 0.5, "डेढ": 1.5, "ढाई": 2.5, "सवा": 1.25, "पाव": 0.25,
 }
 _UNIT_WORDS = {
-    "kg": ["kilo", "kilos", "kg", "kgs", "किलो"],
+    "kg": ["kilo", "kilos", "kilogram", "kg", "kgs", "keelo", "किलो"],
     "g": ["gram", "grams", "gm", "gms", "g", "ग्राम"],
-    "l": ["litre", "liter", "litres", "liters", "ltr", "l", "लीटर"],
+    "l": ["litre", "liter", "litres", "liters", "ltr", "l", "leter", "लीटर"],
     "ml": ["ml", "एमएल"],
-    "pack": ["packet", "packets", "pack", "packs", "pkt", "पैकेट"],
+    "pack": ["packet", "packets", "pack", "packs", "pkt", "dabba", "dabbe", "dibba", "पैकेट", "डिब्बा", "डब्बा"],
     "pcs": ["piece", "pieces", "pcs", "pc", "dana", "dane", "नग"],
 }
 _UNIT_LOOKUP = {_norm(w): unit for unit, words in _UNIT_WORDS.items() for w in words}
@@ -156,9 +161,11 @@ def _to_base(qty, unit, item: dict) -> tuple[float | None, str | None]:
     unit = _UNIT_LOOKUP.get(_norm(str(unit)), unit) if unit else base
     if unit == base:
         return round(q, 3), base
-    factor = {("g", "kg"): 0.001, ("kg", "g"): 1000, ("ml", "l"): 0.001, ("l", "ml"): 1000}.get((unit, base))
-    if factor is not None:
-        return round(q * factor, 3), base
+    # Weight and volume convert 1:1 for kitchen purposes ("ek kilo tel" ~ 1 l, "aadha litre dahi" ~ 500 g):
+    # the pantry only needs a rough amount, and cooks mix the two all the time.
+    scale = {"kg": 1000, "g": 1, "l": 1000, "ml": 1}
+    if unit in scale and base in scale:
+        return round(q * scale[unit] / scale[base], 3), base
     if unit == "pack":
         return round(q * float(item.get("pack_size", 1)), 3), base
     return None, None
@@ -167,6 +174,8 @@ def _to_base(qty, unit, item: dict) -> tuple[float | None, str | None]:
 def _level_of(clause: str) -> str | None:
     if _UNKNOWN_PATTERN.search(clause):
         return None
+    if _SOON_PATTERN.search(clause):   # "khatam hone wala hai" = about to run out, not empty yet
+        return "low"
     for level, pattern in _LEVEL_PATTERNS.items():
         if pattern.search(clause):
             return level
@@ -197,17 +206,40 @@ def parse_stock(text: str) -> list[StockReport]:
     return parse_stock_detailed(text).reports
 
 
-def parse_stock_detailed(text: str) -> ParseResult:
-    """Same as parse_stock, plus what was ignored and which parser produced the result."""
+def parse_stock_detailed(text: str, asked_item_id: str | None = None) -> ParseResult:
+    """Same as parse_stock, plus what was ignored and which parser produced the result.
+
+    asked_item_id: the item the agent just asked about. Cooks often answer "ek kilo hoga" or "thoda sa
+    hai" without naming it; if nothing else is recognised, such an answer counts for that item."""
     text = (text or "").strip()
     if not text:
         return ParseResult()
     meta = _items_meta()
     try:
-        return _parse_with_llm(text, meta)
+        result = _parse_with_llm(text, meta)
     except Exception as e:  # LLM down, bad JSON, or llm.py not written yet
         log.warning("parse_stock: LLM failed (%s); using keyword parser", e)
-        return _parse_with_keywords(text, meta)
+        result = _parse_with_keywords(text, meta)
+    if not result.reports and asked_item_id in meta:
+        return _answer_for_asked_item(text, asked_item_id, meta) or result
+    return result
+
+
+def _answer_for_asked_item(text: str, item_id: str, meta: dict) -> ParseResult | None:
+    """Read a bare answer ("ek kilo hoga") as if it named the item that was asked about."""
+    if _REQUEST_PATTERN.search(_norm(text)):
+        return None
+    named = _parse_with_keywords(f"{item_id.replace('_', ' ')} {text}", meta)
+    reports = [r for r in named.reports if r.item_id == item_id]
+    if not reports:
+        return None
+    return ParseResult(reports=reports, ignored=[], source=f"{named.source}+asked")
+
+
+def asked_item(agent_text: str) -> str | None:
+    """The one item an agent line asks about ("दीदी, आटा कितना बचा है?"), or None if it names 0 or 2+."""
+    ids = _find_items(_norm(agent_text), _alias_index(_items_meta()))
+    return ids[0] if len(ids) == 1 else None
 
 
 def _parse_with_llm(text: str, meta: dict) -> ParseResult:
