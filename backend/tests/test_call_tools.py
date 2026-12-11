@@ -110,6 +110,7 @@ def world(monkeypatch):
         (repo, "get_rules"): lambda hid=1: [],
         (repo, "get_dishes"): lambda: [m.main for m in MENUS],
         (repo, "get_pantry"): lambda hid=1: list(w.pantry),
+        (repo, "get_pantry_current"): lambda today=None, hid=1: list(w.pantry),
         (repo, "save_pantry"): save_pantry,
         (repo, "get_history"): lambda days, hid=1: [],
         (repo, "add_history"): lambda date, menu, hid=1: w.history.append((date, menu.index)),
