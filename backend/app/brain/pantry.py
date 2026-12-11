@@ -79,7 +79,7 @@ def daily_decay(pantry: list[PantryItem], days: int = 1) -> list[PantryItem]:
     result = []
     for item in pantry:
         changed = item.model_copy(update={
-            "qty": max(0, item.qty - item.daily_use * days),
+            "qty": round(max(0, item.qty - item.daily_use * days), 4),
             "confidence": item.confidence * (0.85 ** days),
         })
         result.append(changed.model_copy(update={"days_left": _days_left(changed)}))

@@ -109,6 +109,9 @@ export interface CurrentCall {
   status: CallStatus;
   cook_name: string | null;
   salutation: string;
+  /** 1 = first call today, 2 = the retry. MISSED with attempt === max_attempts means no more calls today. */
+  attempt?: number;
+  max_attempts?: number;
 }
 
 export type CallPhase = "greeting" | "stock" | "clarify" | "menus" | "closing" | "ended";

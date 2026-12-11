@@ -135,11 +135,35 @@ def _ops(hist, available: set[str]) -> LLMReply:
     if got and (not draft.get("ok", True) or draft_id is None or not draft.get("lines")):
         return _reply("", "finish", {"summary_en": "Nothing needed to be ordered today."})
 
-    if has("evaluate_order") and not done("evaluate_order"):
+    names = [n for n, _, _ in hist]
+    adjusted_after_eval = ("adjust_order" in names and "evaluate_order" in names
+                           and len(names) - 1 - names[::-1].index("adjust_order")
+                           > len(names) - 1 - names[::-1].index("evaluate_order"))
+    if has("evaluate_order") and (not done("evaluate_order") or adjusted_after_eval):
         return _reply("Checking the draft against limits and budget.", "evaluate_order", {"draft_id": draft_id})
 
     ev = (_last(hist, "evaluate_order") or ({}, {}))[1]
     action, reason, total = ev.get("action"), ev.get("reason_code"), ev.get("total_inr", 0)
+
+    # Out of stock (U8): look up a substitute for each missing item, swap it into the draft, check again.
+    if reason == "OUT_OF_STOCK" and has("find_substitute") and has("adjust_order"):
+        missing = [i for i in ev.get("out_of_stock_item_ids") or [] if isinstance(i, str)]
+        looked_up = {a.get("item_id") for n, a, _ in hist if n == "find_substitute"}
+        todo = [i for i in missing if i not in looked_up]
+        if todo:
+            return _reply(f"{todo[0]} is out of stock. Looking for a substitute.", "find_substitute",
+                          {"item_id": todo[0]})
+        if missing and _count(hist, "adjust_order") < 2:
+            subs = {a.get("item_id"): (r.get("substitutes") or []) for n, a, r in hist if n == "find_substitute"}
+            in_draft = {line.get("item_id") for line in draft.get("lines") or []}
+            add = []
+            for item_id in missing:
+                pick = next((s for s in subs.get(item_id, []) if s.get("item_id") not in in_draft), None)
+                if pick:
+                    add.append({"item_id": pick["item_id"], "qty_packs": 1})
+                    in_draft.add(pick["item_id"])
+            return _reply("Swapping the out-of-stock items for substitutes.", "adjust_order",
+                          {"draft_id": draft_id, "remove_item_ids": missing, **({"add": add} if add else {})})
     placed = _last(hist, "place_order")
     asked = _last(hist, "request_family_approval")
 
@@ -169,7 +193,8 @@ def _ops(hist, available: set[str]) -> LLMReply:
     if action == "ask_family" and reason in ("OVER_LIMIT", "LOW_CONFIDENCE") and has("request_family_approval"):
         return _reply("Needs the family's approval.", "request_family_approval",
                       {"draft_id": draft_id,
-                       "message": f"Pantry is running low. Order of ₹{total:.0f} needs your OK ({reason})."})
+                       "message": f"Pantry is running low. {ev.get('reason_text') or reason} "
+                                  f"Approve the ₹{total:.0f} order?"})
     if has("notify_family") and not done("notify_family") and action != "none":
         return _reply("This cannot be fixed automatically. Telling the family.", "notify_family",
                       {"message": f"Order not placed: {ev.get('reason_text', reason)}", "kind": "warning"})

@@ -4,7 +4,7 @@ import clsx from "clsx";
 import { Pencil } from "lucide-react";
 import { useState } from "react";
 import { api } from "@/lib/api";
-import { formatDay, formatDaysLeft, stockLevel } from "@/lib/format";
+import { formatDay, formatDaysLeft, stockLevel, formatQty } from "@/lib/format";
 import type { PantryItem } from "@/lib/types";
 import { Button } from "../ui/Button";
 import { Progress } from "../ui/Progress";
@@ -13,7 +13,7 @@ const TONE = { ok: "ok", low: "amber", out: "bad" } as const;
 
 export function PantryRow({ item, onSaved }: { item: PantryItem; onSaved: () => void }) {
   const [editing, setEditing] = useState(false);
-  const [qty, setQty] = useState(String(item.qty));
+  const [qty, setQty] = useState(formatQty(item.qty));
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const level = stockLevel(item.days_left);
@@ -53,7 +53,7 @@ export function PantryRow({ item, onSaved }: { item: PantryItem; onSaved: () => 
               aria-label={confirmed ? "Recently confirmed" : "Estimate"}
               className={clsx("inline-block size-2.5 rounded-full border border-cream", confirmed && "bg-cream")}
             />
-            {item.qty} {item.unit} · {formatDaysLeft(item.days_left)} left · confirmed {formatDay(item.last_confirmed)}
+            {formatQty(item.qty)} {item.unit} · {formatDaysLeft(item.days_left)} left · confirmed {formatDay(item.last_confirmed)}
           </p>
         </div>
         <button

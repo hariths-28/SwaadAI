@@ -11,7 +11,8 @@ export function loopSteps(today: TodayView | undefined): LoopStep[] {
   return [
     { label: "Meal confirmed", done: Boolean(today?.chosen_menu) },
     { label: "Groceries placed", done: orderStatus === "PLACED" || orderStatus === "DELIVERED" },
-    { label: "Cook instructed", done: today?.run?.status === "DONE" },
+    // Only when the call really ended with the cook (a missed call instructs nobody).
+    { label: "Cook instructed", done: today?.call?.status === "ENDED" },
   ];
 }
 
@@ -34,6 +35,7 @@ export function orderStageIndex(status: string | undefined, escalationOpen: bool
   }
 }
 
+/** The backend marks an unanswered approval request as OPEN (PRD 14.1). */
 export function isAwaitingFamily(today: TodayView | undefined): boolean {
-  return today?.escalation?.status === "PENDING";
+  return today?.escalation?.status === "OPEN";
 }

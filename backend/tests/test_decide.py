@@ -76,3 +76,18 @@ def test_decide_refuses_out_of_stock_before_budget_checks():
         {"atta": {"in_stock": False}},
     )
     assert result.reason_code == "OUT_OF_STOCK"
+
+
+def test_decision_reasons_are_sentences_the_family_can_read():
+    # The Orders and Today screens print decision_reason after "Because:". It used to show "OK".
+    pantry = [pantry_item("atta", 0.5, 0.5), pantry_item("toor_dal", 0.1, 0.1)]
+    household = {"auto_limit_inr": 800}
+    hold = {"status": "AUTHORIZED", "amount_inr": 2000, "spent_inr": 0}
+    catalog = {"atta": {"in_stock": True}, "toor_dal": {"in_stock": True}}
+    small = decide([line("atta", 260), line("toor_dal", 160)], pantry, household, hold, True, catalog)
+    assert small.reason_text == "₹420 is within the auto-order limit and this week's budget."
+    big = [line("atta", 600), line("toor_dal", 300)]
+    over = decide(big, pantry, household, hold, True, catalog)
+    assert (over.reason_code, over.reason_text) == ("OVER_LIMIT", "₹900 is over the ₹800 auto-order limit.")
+    approved = decide(big, pantry, household, hold, True, catalog, approved=True)
+    assert approved.reason_text == "₹900 is over the auto-order limit, and the family approved it."

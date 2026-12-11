@@ -150,7 +150,8 @@ export default function CallPage() {
 
   const inCall = answeredCall !== null && !ended;
   const ringing = answeredCall === null && current?.status === "RINGING";
-  const cookName = current?.salutation ?? current?.cook_name ?? "Cook";
+  // "Sunita didi", not just "didi"; falls back to whichever part the backend sent.
+  const cookName = [current?.cook_name, current?.salutation].filter(Boolean).join(" ") || "Cook";
   const seconds = answeredAt && now ? Math.max(0, (now - answeredAt) / 1000) : 0;
   const chosenMenu = menus.find((m) => m.index === chosen) ?? null;
 
@@ -171,7 +172,10 @@ export default function CallPage() {
             <p className="text-ink-2">
               {error ? error.message
                 : current?.status === "SCHEDULED" ? "Calling again soon — keep this page open."
-                : current?.status === "MISSED" ? "Call missed. The agent will try once more."
+                : current?.status === "MISSED"
+                  ? ((current.attempt ?? 1) < (current.max_attempts ?? 2)
+                    ? "Call missed. The agent will try once more."
+                    : "Call missed again. No more calls today; the family has been told.")
                 : "Keep this page open. When the morning agent calls, the phone will ring here."}
             </p>
             {failure && <p role="alert" className="text-sm text-bad-soft">{failure}</p>}

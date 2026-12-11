@@ -7,6 +7,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.api import (
@@ -22,8 +23,23 @@ from app.config import AUDIO_DIR, STATIC_DIR
 
 AUDIO_DIR.mkdir(parents=True, exist_ok=True)
 
+def ensure_database() -> None:
+    """Create the tables, and load the demo household if the database is new.
+
+    Without this, a fresh install answered every screen with 500 "no such table" until someone
+    called POST /api/demo/reset by hand. An existing household is never touched."""
+    from app.db import repo, seed, session
+
+    session.create_all()
+    try:
+        repo.get_household()
+    except LookupError:
+        seed.reset_all()
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    ensure_database()
     scheduler.start()            # no-op unless SCHEDULER_ENABLED=true
     yield
     scheduler.stop()
@@ -49,3 +65,9 @@ for module in (agent_routes, call_routes, household_routes, order_routes, webhoo
 @app.get("/api/health")
 def health() -> dict:
     return {"ok": True}
+
+
+@app.get("/", include_in_schema=False)
+def root() -> RedirectResponse:
+    """The backend has no home page; send visitors to the API docs instead of a 404."""
+    return RedirectResponse("/docs")

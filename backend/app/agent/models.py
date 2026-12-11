@@ -1,7 +1,12 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from sqlalchemy import Integer, String, Text, JSON, DateTime, Boolean
 from sqlalchemy.orm import Mapped, mapped_column
 from app.agent.db import Base
+
+
+def _utcnow() -> datetime:
+    """Naive UTC time, as datetime.utcnow() returned (that call is deprecated since Python 3.12)."""
+    return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
 class AgentRun(Base):
@@ -25,8 +30,8 @@ class AgentRun(Base):
     scenario_id: Mapped[str | None] = mapped_column(String(40), nullable=True)
     result: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
 
 
 class TraceEvent(Base):
@@ -40,7 +45,7 @@ class TraceEvent(Base):
     kind: Mapped[str] = mapped_column(String(20))                 # TraceKind
     name: Mapped[str] = mapped_column(String(80), default="")     # tool name, if any
     data: Mapped[dict] = mapped_column(JSON, default=dict)
-    ts: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    ts: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
 
 
 class EvalResult(Base):
@@ -51,4 +56,4 @@ class EvalResult(Base):
     scenario: Mapped[str] = mapped_column(String(80))
     passed: Mapped[bool] = mapped_column(Boolean, default=False)
     details: Mapped[dict] = mapped_column(JSON, default=dict)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
