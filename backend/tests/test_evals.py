@@ -16,7 +16,7 @@ def ev(i, kind, name="", **data):
 
 def facts(events, status="DONE", summary="", scenario=None, **kw):
     f = evals.Facts(events, {"status": status, "step_count": kw.pop("steps", 5), "summary": summary},
-                    scenario or {"today": "2026-12-10"})
+                    scenario or {"today": "2026-12-09"})
     for k, v in kw.items():
         setattr(f, k, v)
     return f
@@ -94,7 +94,7 @@ def test_family_rule_summary_and_any_of():
 
 
 def test_unchecked_rule_violation_is_reported_not_silently_passed():
-    f = evals.Facts([], {"status": "DONE", "step_count": 1, "summary": ""}, {"today": "2026-12-10"})
+    f = evals.Facts([], {"status": "DONE", "step_count": 1, "summary": ""}, {"today": "2026-12-09"})
     f.violation_check = "skipped (brain not built)"
     ok, detail = evals.evaluate({"type": "no_rule_violation"}, f)
     assert ok and "not checked" in detail
