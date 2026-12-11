@@ -111,6 +111,21 @@ def add_turn(call_id: int, speaker: str, text: str, audio_url: str | None = None
         return turn
 
 
+def set_turn_audio(turn_id: int, audio_url: str) -> None:
+    with session() as s:
+        turn = s.get(CallTurn, turn_id)
+        if turn is not None:
+            turn.audio_url = audio_url
+            s.add(turn)
+            s.commit()
+
+
+def latest_agent_turn(call_id: int) -> CallTurn | None:
+    with session() as s:
+        return s.exec(select(CallTurn).where(CallTurn.call_id == call_id, CallTurn.speaker == "agent")
+                      .order_by(CallTurn.seq.desc()).limit(1)).first()
+
+
 def get_turns(call_id: int) -> list[CallTurn]:
     with session() as s:
         return list(s.exec(select(CallTurn).where(CallTurn.call_id == call_id).order_by(CallTurn.seq)).all())
@@ -134,4 +149,4 @@ def trace_log(run_id: int | None, agent: str, kind: str, name: str | None = None
 
 
 __all__ = ["CallNotFound", "CallStateError", "now_iso", "now_precise", "create_call", "get_call", "update_call",
-           "transition_call", "calls_on", "latest_call", "count_calls_on", "add_turn", "get_turns", "count_turns", "trace_log"]
+           "transition_call", "calls_on", "latest_call", "count_calls_on", "set_turn_audio", "latest_agent_turn", "add_turn", "get_turns", "count_turns", "trace_log"]

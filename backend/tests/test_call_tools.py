@@ -129,6 +129,8 @@ def world(monkeypatch):
     for (module, name), value in patches.items():
         monkeypatch.setattr(module, name, value, raising=False)
     monkeypatch.setattr(call_agent, "TIMERS_ENABLED", False)   # no background ring/retry timers in tests
+    from app.call import speech_common
+    monkeypatch.setattr(speech_common, "sarvam_key", lambda: "")  # never call Sarvam from tests
     return w
 
 
