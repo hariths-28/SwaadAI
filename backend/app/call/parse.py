@@ -265,8 +265,10 @@ def _parse_with_llm(text: str, meta: dict) -> ParseResult:
         if not item_id:
             result.ignored.append(given or "?")
             continue
-        if _REQUEST_PATTERN.search(_norm(raw_text)):
-            result.ignored.append(raw_text)  # a request, not stock (U9)
+        # U9: a request is never stock. Check the AI's quote AND the cook's own clause that names the item:
+        # the AI may quote only "10 kilo ghee" from "10 kilo ghee mangwa do".
+        if _REQUEST_PATTERN.search(_norm(raw_text)) or _named_in_request(text, item_id, alias_index):
+            result.ignored.append(raw_text)
             continue
         report = _make_report(item_id, meta[item_id], raw.get("qty"), raw.get("unit"), raw.get("level"),
                               raw.get("confidence", DEFAULT_CONFIDENCE), raw_text)
@@ -276,6 +278,13 @@ def _parse_with_llm(text: str, meta: dict) -> ParseResult:
             by_item[item_id] = report
     result.reports = list(by_item.values())
     return result
+
+
+def _named_in_request(text: str, item_id: str, alias_index: dict[str, str]) -> bool:
+    """True if every clause of the cook's sentence that names this item is a request ("... mangwa do")."""
+    clauses = [c.strip() for c in _CLAUSE_SPLIT.split(_norm(text)) if c.strip()]
+    naming = [c for c in clauses if item_id in _find_items(c, alias_index)]
+    return bool(naming) and all(_REQUEST_PATTERN.search(c) for c in naming)
 
 
 def _parse_with_keywords(text: str, meta: dict) -> ParseResult:
