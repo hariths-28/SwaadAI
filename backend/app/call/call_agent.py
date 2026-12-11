@@ -287,7 +287,8 @@ def current_call_view() -> dict | None:
         return None
     household = repo.get_household(call.household_id)
     return {"call_id": call.id, "status": call.status, "cook_name": household.get("cook_name"),
-            "salutation": household.get("cook_salutation", "didi")}
+            "salutation": household.get("cook_salutation", "didi"),
+            "attempt": call.attempt, "max_attempts": MAX_CALLS_PER_DAY}
 
 
 def call_view(call_id: int) -> dict:
@@ -296,6 +297,8 @@ def call_view(call_id: int) -> dict:
     return {
         "id": call.id,
         "status": call.status,
+        "attempt": call.attempt,
+        "max_attempts": MAX_CALLS_PER_DAY,
         "turns": [{"speaker": t.speaker, "text": t.text, "created_at": t.created_at}
                   for t in store.get_turns(call_id)],
         "menus": [m.model_dump() for m in menus_of(call)],

@@ -41,6 +41,8 @@ class CurrentCall(BaseModel):
     status: str            # SCHEDULED | RINGING | IN_PROGRESS | ENDED | MISSED
     cook_name: Optional[str]
     salutation: str
+    attempt: int = 1       # 1 = first call today, 2 = the retry
+    max_attempts: int = 2  # MISSED with attempt == max_attempts: no more calls today
 
 
 def _http(fn, *args):

@@ -20,8 +20,13 @@ In call: cook speaks or types ──► POST /api/call/{id}/turn ──► agent
 Poll every 1 s while the screen is open. Returns the most recent call, or `null` before any call today.
 
 ```json
-{"call_id": 7, "status": "RINGING", "cook_name": "Sunita", "salutation": "didi"}
+{"call_id": 7, "status": "RINGING", "cook_name": "Sunita", "salutation": "didi",
+ "attempt": 1, "max_attempts": 2}
 ```
+
+`attempt` is 1 for the first call of the day and 2 for the retry. A `MISSED` call with
+`attempt == max_attempts` was the last try: show "Couldn't reach the cook today; the family has been told",
+not "the agent will try once more".
 
 | `status` | Show |
 |---|---|
@@ -29,7 +34,7 @@ Poll every 1 s while the screen is open. Returns the most recent call, or `null`
 | `RINGING` | Ringing screen: pulsing avatar, cook name, **Answer** (green), **Decline** (red). Rings for 20 s, then becomes `MISSED` on its own. |
 | `IN_PROGRESS` | The in-call view (this phone already answered; restore it with `GET /api/call/{id}`). |
 | `ENDED` | "Call ended" with the chosen dish. |
-| `MISSED` | "Missed call". |
+| `MISSED` | "Missed call". If `attempt < max_attempts` the agent may call back once (it shows up as `SCHEDULED`); if `attempt == max_attempts` there are no more calls today. |
 
 ## 2. `POST /api/call/{id}/answer`, no body
 
@@ -92,7 +97,7 @@ The cook presses Decline. Returns `{"ok": true}`; the call becomes `MISSED` and 
 ## 5. `GET /api/call/{id}`: restore or show the transcript
 
 ```json
-{"id": 7, "status": "IN_PROGRESS",
+{"id": 7, "status": "IN_PROGRESS", "attempt": 1, "max_attempts": 2,
  "turns": [{"speaker": "agent", "text": "नमस्ते दीदी…", "created_at": "2026-12-11T10:02:03"},
            {"speaker": "cook", "text": "dal khatam", "created_at": "…"}],
  "menus": [ … same objects as TurnResponse.menus … ],

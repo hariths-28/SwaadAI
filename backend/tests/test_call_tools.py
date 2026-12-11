@@ -476,7 +476,8 @@ def test_call_routes(world):
 
     call_id = ring()
     assert client.get("/api/call/current").json() == {"call_id": call_id, "status": "RINGING",
-                                                      "cook_name": "Sunita", "salutation": "didi"}
+                                                      "cook_name": "Sunita", "salutation": "didi",
+                                                      "attempt": 1, "max_attempts": 2}
     assert client.post(f"/api/call/{call_id}/turn", json={"text": "hello"}).status_code == 409   # not answered
 
     world.script = [lambda ctx, _: call_tools.say(ctx, "नमस्ते दीदी।"),
@@ -590,3 +591,17 @@ def test_goodbye_always_names_the_recorded_dish(world):
     call_tools.end_call(world.ctx, "ठीक है, आज आलू गोभी बनेगा। धन्यवाद दीदी।")  # wrong dish
     last = store.get_turns(call_id)[-1].text
     assert "राजमा" in last and "आलू गोभी" not in last
+
+
+def test_current_call_shows_the_retry_was_the_last_try(world):
+    # P1's /call screen said "the agent will try once more" after the retry was missed too.
+    client = TestClient(app)
+    call_agent.mark_missed(ring())
+    first = client.get("/api/call/current").json()
+    assert (first["status"], first["attempt"], first["max_attempts"]) == ("MISSED", 1, 2)   # a retry may come
+
+    retry_id = call_tools.schedule_retry_call(ops_ctx(), 30)["call_id"]
+    call_agent.mark_missed(retry_id)
+    last = client.get("/api/call/current").json()
+    assert (last["call_id"], last["status"], last["attempt"]) == (retry_id, "MISSED", 2)    # no more calls today
+    assert client.get(f"/api/call/{retry_id}").json()["attempt"] == 2
