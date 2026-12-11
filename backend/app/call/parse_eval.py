@@ -7,7 +7,12 @@
 
 Reads data/test_utterances.jsonl, one JSON object per line:
     {"text": "atta do kilo hai, chawal bhi kaafi hai",
-     "expected": [{"item_id": "atta", "qty": 2, "unit": "kg"}, {"item_id": "rice", "level": "enough"}]}
+     "expected": [{"item_id": "atta", "qty": 2, "unit": "kg"}, {"item_id": "rice", "level": "enough"}],
+     "source": "real"}
+
+`source` says where the sentence came from: "real" (a real person's speech, e.g. a transcribed voice
+note), "team-written" or "PRD example". The report shows accuracy per source; only "real" sentences
+make the number quotable as real-speech accuracy.
 
 An expected item counts as correct when parse_stock returns that item_id and every other field given
 (level, or qty + unit) matches. Quantities are compared in the item's base unit, so "500 g" atta matches
@@ -38,8 +43,9 @@ class Case:
     line: int
     text: str
     expected: list[dict]
+    source: str = "real"
     got: list[StockReport] = field(default_factory=list)
-    source: str = ""
+    parser: str = ""
     correct: int = 0
     missed: list[str] = field(default_factory=list)   # expected items not found, or found with wrong values
     extras: list[str] = field(default_factory=list)   # items returned that weren't expected
@@ -56,7 +62,8 @@ def load(path: Path = UTTERANCES) -> list[Case]:
             continue
         try:
             row = json.loads(raw)
-            cases.append(Case(line=n, text=str(row["text"]), expected=list(row.get("expected", []))))
+            cases.append(Case(line=n, text=str(row["text"]), expected=list(row.get("expected", [])),
+                              source=str(row.get("source", "real"))))
         except (ValueError, KeyError, TypeError) as e:
             raise SystemExit(f"{path.name} line {n}: {e}")
     return cases
@@ -92,7 +99,7 @@ def run(cases: list[Case], keywords_only: bool = False) -> dict:
     meta = repo.get_items_meta()
     for case in cases:
         result = parse._parse_with_keywords(case.text, meta) if keywords_only else parse.parse_stock_detailed(case.text)
-        case.got, case.source = result.reports, result.source
+        case.got, case.parser = result.reports, result.source
         score(case, meta)
     total = sum(len(c.expected) for c in cases)
     correct = sum(c.correct for c in cases)
@@ -103,9 +110,18 @@ def run(cases: list[Case], keywords_only: bool = False) -> dict:
         "item_accuracy": correct / total if total else 0.0,
         "sentences_exact": sum(c.exact for c in cases),
         "extras": sum(len(c.extras) for c in cases),
-        "llm_used": sum(c.source == "llm" for c in cases),
-        "keyword_used": sum(c.source == "keywords" for c in cases),
+        "llm_used": sum(c.parser.startswith("llm") for c in cases),
+        "keyword_used": sum(c.parser.startswith("keywords") for c in cases),
+        "by_source": {src: _subtotal([c for c in cases if c.source == src])
+                      for src in sorted({c.source for c in cases})},
     }
+
+
+def _subtotal(cases: list[Case]) -> dict:
+    total = sum(len(c.expected) for c in cases)
+    correct = sum(c.correct for c in cases)
+    return {"sentences": len(cases), "items_expected": total, "items_correct": correct,
+            "item_accuracy": correct / total if total else 0.0, "sentences_exact": sum(c.exact for c in cases)}
 
 
 def _describe(r: StockReport) -> str:
@@ -127,12 +143,17 @@ def report(totals: dict, cases: list[Case], verbose: bool) -> str:
         f"Extra items returned: {totals['extras']}   "
         f"Parser used: LLM {totals['llm_used']}, keywords {totals['keyword_used']}",
     ]
-    if totals["sentences"] < 30:
-        lines.append(f"Note: only {totals['sentences']} sentences; the PRD asks for 30+ real ones before quoting this.")
+    for src, sub in totals["by_source"].items():
+        lines.append(f"  {src}: {sub['items_correct']}/{sub['items_expected']} items = {sub['item_accuracy']:.0%}, "
+                     f"{sub['sentences_exact']}/{sub['sentences']} sentences fully right")
+    real = totals["by_source"].get("real", {}).get("sentences", 0)
+    if real < 30:
+        lines.append(f"Note: {real} real sentences. Quote this as accuracy on test sentences written by the team, "
+                     "not on real speech, until there are 30+ real ones (PRD 16.3).")
     if verbose:
         for c in cases:
             if not c.exact:
-                lines.append(f"\n  line {c.line} [{c.source}]: {c.text}")
+                lines.append(f"\n  line {c.line} [{c.source}, {c.parser}]: {c.text}")
                 lines += [f"    missed: {m}" for m in c.missed]
                 lines += [f"    extra:  {x}" for x in c.extras]
     return "\n".join(lines)

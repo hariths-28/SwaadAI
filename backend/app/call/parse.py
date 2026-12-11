@@ -300,9 +300,8 @@ def _parse_with_keywords(text: str, meta: dict) -> ParseResult:
     by_item: dict[str, StockReport] = {}
     pending: list[str] = []  # "dal aur chawal khatam" -> both items take the next clause's level
 
-    for clause in (c.strip() for c in _CLAUSE_SPLIT.split(_norm(text))):
-        if not clause:
-            continue
+    clauses = [c.strip() for c in _CLAUSE_SPLIT.split(_norm(text)) if c.strip()]
+    for i, clause in enumerate(clauses):
         items = _find_items(clause, alias_index)
         if _REQUEST_PATTERN.search(clause):
             result.ignored.extend(items)
@@ -310,6 +309,12 @@ def _parse_with_keywords(text: str, meta: dict) -> ParseResult:
             continue
         qty_match = _QTY_PATTERN.search(clause)
         level = _level_of(clause)
+        # U9: "ek kilo chicken aur do kilo aloo mangwa do" - an amount with no stock verb, joined to a later
+        # request, is part of that request, not stock.
+        if qty_match and not level and any(_REQUEST_PATTERN.search(c) for c in clauses[i + 1:]):
+            result.ignored.extend(items)
+            pending = []
+            continue
         if not items:
             if pending and (level or qty_match):
                 items, pending = pending, []
