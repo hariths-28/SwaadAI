@@ -270,3 +270,22 @@ def test_more_phrasings(text, item_id, expected):
         return
     [r] = reports
     assert (r.item_id, r.qty, r.unit, r.level) == (item_id, *expected)
+
+
+def test_request_is_dropped_even_if_the_ai_quotes_only_part_of_it(monkeypatch):
+    # Found on the real AI (gpt-oss-20b): it returned ghee 10 kg with raw_text "10 kilo ghee", dropping "mangwa do".
+    answer = {"items": [
+        {"item_id": "ghee", "qty": 10, "unit": "kg", "level": None, "confidence": 0.9, "raw_text": "10 kilo ghee"},
+        {"item_id": "toor_dal", "qty": None, "unit": None, "level": "empty", "confidence": 0.9, "raw_text": "dal khatam"},
+    ]}
+    monkeypatch.setattr(llm, "chat_json", lambda *a, **k: answer, raising=False)
+    result = parse.parse_stock_detailed("dal khatam hai, aur 10 kilo ghee mangwa do")
+    assert [r.item_id for r in result.reports] == ["toor_dal"] and "10 kilo ghee" in result.ignored
+
+
+def test_item_named_as_stock_and_in_a_request_is_kept(monkeypatch):
+    answer = {"items": [{"item_id": "ghee", "qty": None, "unit": None, "level": "low", "confidence": 0.9,
+                         "raw_text": "ghee thoda hai"}]}
+    monkeypatch.setattr(llm, "chat_json", lambda *a, **k: answer, raising=False)
+    reports = parse.parse_stock("ghee thoda hai, aur ghee mangwa do")
+    assert [(r.item_id, r.level) for r in reports] == [("ghee", "low")]
