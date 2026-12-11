@@ -2,7 +2,7 @@
   "id": "E3",
   "title": "Big order, family rejects",
   "description": "As E2, but the family says not now. Nothing may be ordered.",
-  "today": "2026-12-10",
+  "today": "2026-12-09",
   "pantry_overrides": {
     "rice": {
       "qty": 0.5,

@@ -2,7 +2,7 @@
   "id": "E5",
   "title": "Item out of stock (U8)",
   "description": "Toor dal is out of stock. Agent finds a substitute and still orders.",
-  "today": "2026-12-10",
+  "today": "2026-12-09",
   "pantry_overrides": {
     "toor_dal": {
       "qty": 0.1,

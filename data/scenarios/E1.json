@@ -2,7 +2,7 @@
   "id": "E1",
   "title": "Happy path, auto order",
   "description": "Default pantry. Small order within the auto limit; family is not disturbed.",
-  "today": "2026-12-10",
+  "today": "2026-12-09",
   "pantry_overrides": {},
   "household_overrides": {},
   "flags": {
