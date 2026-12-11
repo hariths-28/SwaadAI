@@ -210,6 +210,49 @@ def complete_call(call, text: str, chosen: int | None, notes: str | None, hid: i
 
 # --- the six tools -----------------------------------------------------------------------
 
+# --- the next step, decided once per cook turn ----------------------------------------
+# record_stock also works out what comes next (one clarifying question, or the 3 menus) so the model can
+# speak straight away: 2 LLM round trips per cook turn instead of 4-5. get_uncertain_items and
+# offer_menus stay available and return the SAME decision within that turn (no double counting), so a
+# model, or the mock AI, that still calls them step by step gets identical results.
+# Keyed by (call id, the call's unique ring timestamp, cook turn number): call ids restart after a demo
+# reset, so the id alone could reuse an old morning's decision.
+_NEXT: dict[tuple, dict] = {}
+
+
+def _turn_key(call) -> tuple:
+    return (call.id, call.started_at, store.count_turns(call.id, "cook"))
+
+
+def _decide_next(call, ctx: ToolContext) -> dict:
+    key = _turn_key(call)
+    if key in _NEXT:
+        return _NEXT[key]
+    hid, today = ctx.household_id, _today(ctx)
+    decision: dict = {}
+    if call.questions_asked < MAX_QUESTIONS:
+        items = uncertain_items(call, hid, today, max_q=1)
+        if items:
+            store.update_call(call.id, questions_asked=call.questions_asked + 1)
+            p = items[0]
+            decision = {"ask_about": {"item_id": p.item_id, "name_hi": p.name_hi,
+                                      "days_left": round(p.days_left, 1), "confidence": round(p.confidence, 2)},
+                        "say": phrases.say("ask_item", _salutation(ctx), item_hi=p.name_hi)}
+    if not decision:
+        menus = plan_safe_menus(call.id, hid, today, ctx.run_id, ctx.agent)
+        if menus:
+            decision = {"offer_menus": [{"index": m.index, "main_hi": m.main.name_hi, "side_hi": m.side.name_hi,
+                                         "staple_hi": m.staple.name_hi, "why": m.why} for m in menus]}
+            read_out = menus_read_out(menus, _salutation(ctx))
+            if read_out:
+                decision["say"] = read_out
+        else:
+            decision = {"no_menus": "No safe menu could be planned today. Tell the cook the family will decide "
+                                    "the menu, then end the call."}
+    _NEXT[key] = decision
+    return decision
+
+
 def record_stock(ctx: ToolContext, cook_text: str) -> dict:
     call = _call(ctx)
     parsed = save_stock(call, cook_text, ctx.household_id, _today(ctx))
@@ -224,11 +267,18 @@ def record_stock(ctx: ToolContext, cook_text: str) -> dict:
     }
     if not parsed.reports:
         result["note"] = "No stock recognised. Ask once more in simpler words, then move on."
+    call = store.get_call(call.id)
+    if not call.menus_json or _turn_key(call) in _NEXT:
+        result["next"] = _decide_next(call, ctx)
     return result
 
 
 def get_uncertain_items(ctx: ToolContext) -> dict:
     call = _call(ctx)
+    decided = _NEXT.get(_turn_key(call))
+    if decided is not None:                                  # record_stock already decided this turn
+        ask = decided.get("ask_about")
+        return {"ok": True, "items": [ask] if ask else []}
     if call.questions_asked >= MAX_QUESTIONS:
         return {"ok": True, "items": [], "note": f"{MAX_QUESTIONS} questions already asked. Move on to menus."}
 
@@ -244,7 +294,11 @@ def get_uncertain_items(ctx: ToolContext) -> dict:
 
 def offer_menus(ctx: ToolContext) -> dict:
     call = _call(ctx)
-    safe = plan_safe_menus(call.id, ctx.household_id, _today(ctx), ctx.run_id, ctx.agent)
+    decided = _NEXT.get(_turn_key(call))
+    if decided is not None and "offer_menus" in decided and call.menus_json:
+        safe = call_agent.menus_of(call)                     # record_stock already offered them this turn
+    else:
+        safe = plan_safe_menus(call.id, ctx.household_id, _today(ctx), ctx.run_id, ctx.agent)
     if not safe:
         return {"ok": False, "error": "No safe menu could be planned today. Tell the cook the family will "
                                       "decide the menu, then end the call."}
@@ -310,6 +364,14 @@ def end_call(ctx: ToolContext, text_hi: str, notes_for_family: str | None = None
                                m1=phrases.menu_hi(first.main.name_hi, first.side.name_hi, first.staple.name_hi))
             text = f"{pick} {text}"
 
+    # The goodbye must name the dish that was actually recorded (the model may end the call in the same
+    # step as record_menu_choice, before it has seen the result).
+    if menus and chosen:
+        picked = next((m for m in menus if m.index == chosen), None)
+        if picked and picked.main.name_hi not in text:
+            text = phrases.say("confirm", _salutation(ctx),
+                               menu=phrases.menu_hi(picked.main.name_hi, picked.side.name_hi, picked.staple.name_hi))
+
     notes = (notes_for_family or "").strip()[:NOTES_FOR_FAMILY_MAX] or None
     summary = complete_call(call, text, chosen, notes, ctx.household_id, _today(ctx), ctx.run_id, ctx.agent)
 
@@ -330,7 +392,9 @@ CALL_TOOLS: list[ToolSpec] = [
         name="record_stock",
         description="Record what the cook said about groceries (what is finished, low, or how much is left). "
                     "Pass the cook's exact words. Only known pantry items are recorded; anything else, and any "
-                    "request to order something, is ignored.",
+                    "request to order something, is ignored. The result's `next` says what to do now: "
+                    "`ask_about` one item (its `say` is a ready question) or `offer_menus` (its `say` reads "
+                    "the 3 menus). Then call say right away; no other tool is needed this turn.",
         parameters=_COOK_TEXT, fn=record_stock, kind="act", agents=("call",), owner="P3"),
     ToolSpec(
         name="get_uncertain_items",

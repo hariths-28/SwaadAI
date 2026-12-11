@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 from dataclasses import dataclass, field
 
@@ -112,6 +113,12 @@ _QTY_PATTERN = re.compile(
     + r")(?![a-z])"
 )
 _CLAUSE_SPLIT = re.compile(r"[,.;।!?\n]|(?<![a-z])(?:aur|or|and)(?![a-z])|और|तथा")
+
+
+def parse_model() -> str | None:
+    """Model for parsing. LLM_PARSE_MODEL lets parsing use a different model from the Call agent, so the two
+    don't share one rate-limit allowance (Groq's free tier allows 8,000 tokens a minute per model)."""
+    return os.getenv("LLM_PARSE_MODEL", "").strip() or settings.llm_fast_model or None
 
 
 # --------------------------------------------------------------------------- items meta (P4)
@@ -248,7 +255,7 @@ def _parse_with_llm(text: str, meta: dict) -> ParseResult:
         aliases_json=json.dumps({k: v.get("aliases", []) for k, v in meta.items()}, ensure_ascii=False),
         text=text.replace('"', "'"),
     )
-    answer = llm.chat_json(prompt, prompts.PARSE_STOCK_SCHEMA_HINT, model=settings.llm_fast_model or None)
+    answer = llm.chat_json(prompt, prompts.PARSE_STOCK_SCHEMA_HINT, model=parse_model())
     raw_items = answer.get("items") if isinstance(answer, dict) else None
     if not isinstance(raw_items, list):
         raise ValueError(f"unexpected LLM answer: {answer!r}")
@@ -385,7 +392,7 @@ def parse_menu_choice(text: str, menus: list[Menu]) -> int | None:
         listing = "; ".join(f"{m.index}: {m.main.name_en} + {m.side.name_en} + {m.staple.name_en} "
                             f"({m.main.name_hi}, {m.side.name_hi}, {m.staple.name_hi})" for m in menus)
         answer = llm.chat_json(prompts.PARSE_MENU_CHOICE_PROMPT.format(menus=listing, text=text.replace('"', "'")),
-                               prompts.PARSE_MENU_CHOICE_SCHEMA_HINT, model=settings.llm_fast_model or None)
+                               prompts.PARSE_MENU_CHOICE_SCHEMA_HINT, model=parse_model())
         choice = answer.get("choice") if isinstance(answer, dict) else None
         return int(choice) if choice is not None and int(choice) in valid else None
     except Exception as e:
