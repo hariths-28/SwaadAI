@@ -19,7 +19,8 @@ def _get_client() -> OpenAI:
     if _client is None:
         _client = OpenAI(base_url=settings.llm_base_url or None,
                          api_key=settings.llm_api_key or "none",
-                         timeout=float(settings.llm_timeout_s))
+                         timeout=float(settings.llm_timeout_s),
+                         max_retries=settings.llm_max_retries)
     return _client
 
 

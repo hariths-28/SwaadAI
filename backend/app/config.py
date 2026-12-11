@@ -51,6 +51,7 @@ class Settings:
     llm_model: str = _str("LLM_MODEL")
     llm_fast_model: str = _str("LLM_FAST_MODEL") or _str("LLM_MODEL")
     llm_timeout_s: int = _int("LLM_TIMEOUT_S", 20)
+    llm_max_retries: int = _int("LLM_MAX_RETRIES", 6)       # 429/5xx retries; the SDK waits as the provider asks
     agent_max_steps: int = _int("AGENT_MAX_STEPS", 20)
     call_agent_max_steps: int = _int("CALL_AGENT_MAX_STEPS", 4)
     demo_mode: bool = _bool("DEMO_MODE", True)
