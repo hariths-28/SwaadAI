@@ -1,8 +1,17 @@
 """Call routes (PRD 9.4), used by P1's /call screen.
 
-GET /api/call/current, POST /api/call/{call_id}/answer, POST /api/call/{call_id}/turn (JSON {text}),
-POST /api/call/{call_id}/decline (U1), GET /api/call/{call_id}.
-Later: multipart `audio` on /turn.
+GET  /api/call/current
+POST /api/call/{call_id}/answer        -> TurnResponse (greeting)
+POST /api/call/{call_id}/turn          -> TurnResponse. Body: JSON {"text": "..."} (browser speech or the
+                                          text box), OR multipart/form-data with an `audio` file (a
+                                          MediaRecorder clip, e.g. audio/webm). Audio is transcribed with
+                                          Sarvam; if that fails the answer is 503 {"detail": {"fallback":
+                                          "browser", ...}}: switch to browser speech or typing and resend.
+POST /api/call/{call_id}/decline       -> {"ok": true} (U1)
+GET  /api/call/{call_id}
+
+reply_audio_url in a TurnResponse is an MP3 of the agent's line made with Sarvam (TTS_PROVIDER=sarvam), or
+null: then speak reply_text with the browser's speechSynthesis (hi-IN).
 
 /api/call/current can report status "SCHEDULED": a retry that will start ringing soon (demo: 30 s).
 Show it as "no call yet" (or "calling again soon"); it switches to RINGING by itself.
@@ -12,10 +21,12 @@ Use full paths: this router has no prefix.
 Owner: P3. Edit only if you are P3 (PRD Section 7.2)."""
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
-from app.call import call_agent
+from app.call import call_agent, store, stt, tts
+from app.call.speech_common import SpeechError
 from app.contracts import TurnResponse
 
 router = APIRouter(tags=["call"])
@@ -41,6 +52,23 @@ def _http(fn, *args):
         raise HTTPException(status_code=409, detail=str(e))
 
 
+def _with_audio(call_id: int, resp: TurnResponse) -> TurnResponse:
+    """Attach a spoken version of the agent's latest line, if server TTS is on and works."""
+    url = tts.audio_for_turn(call_id, store.latest_agent_turn(call_id))
+    return resp.model_copy(update={"reply_audio_url": url}) if url else resp
+
+
+def _transcribe(call_id: int, audio: bytes, mime: str) -> str:
+    _http(store.get_call, call_id)                       # 404 before spending a Sarvam request
+    try:
+        return stt.transcribe(audio, mime)
+    except SpeechError as e:
+        call = store.get_call(call_id)
+        store.trace_log(call.call_run_id or call.root_run_id, "call", "fallback", "stt",
+                        {"call_id": call_id, "reason": str(e), "use": "browser speech or typing"})
+        raise HTTPException(status_code=503, detail={"fallback": "browser", "error": str(e)})
+
+
 # Declared before /api/call/{call_id} so "current" is not read as a call id.
 @router.get("/api/call/current", response_model=Optional[CurrentCall])
 def current_call():
@@ -49,12 +77,29 @@ def current_call():
 
 @router.post("/api/call/{call_id}/answer", response_model=TurnResponse)
 def answer_call(call_id: int):
-    return _http(call_agent.answer, call_id)
+    return _with_audio(call_id, _http(call_agent.answer, call_id))
 
 
-@router.post("/api/call/{call_id}/turn", response_model=TurnResponse)
-def cook_turn(call_id: int, body: TurnIn):
-    return _http(call_agent.handle_turn, call_id, body.text)
+@router.post("/api/call/{call_id}/turn", response_model=TurnResponse,
+             openapi_extra={"requestBody": {"content": {
+                 "application/json": {"schema": TurnIn.model_json_schema()},
+                 "multipart/form-data": {"schema": {"type": "object", "properties": {
+                     "audio": {"type": "string", "format": "binary"}}}}}}})
+async def cook_turn(call_id: int, request: Request):
+    if request.headers.get("content-type", "").startswith("multipart/form-data"):
+        form = await request.form()
+        upload = form.get("audio")
+        if upload is None or not hasattr(upload, "read"):
+            raise HTTPException(status_code=422, detail="multipart body needs an `audio` file")
+        audio = await upload.read()
+        text = await run_in_threadpool(_transcribe, call_id, audio, upload.content_type or "audio/webm")
+    else:
+        try:
+            text = TurnIn.model_validate(await request.json()).text
+        except ValueError as e:
+            raise HTTPException(status_code=422, detail=f"expected JSON {{\"text\": ...}}: {e}")
+    resp = await run_in_threadpool(_http, call_agent.handle_turn, call_id, text)
+    return await run_in_threadpool(_with_audio, call_id, resp)
 
 
 @router.post("/api/call/{call_id}/decline")
