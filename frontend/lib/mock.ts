@@ -87,7 +87,7 @@ interface Live {
   turns: CallView["turns"];
   menusOffered: boolean;
   chosen: number | null;
-  escalation: { id: number; status: "PENDING" | "APPROVED" | "REJECTED" } | null;
+  escalation: { id: number; status: "OPEN" | "APPROVED" | "REJECTED" } | null;
   order: { status: string } | null;
   summary: string | null;
 }
@@ -155,7 +155,7 @@ function finishCallScript() {
     if (!live) return;
     live.status = "WAITING";
     live.waitingFor = "family";
-    live.escalation = { id: 9, status: "PENDING" };
+    live.escalation = { id: 9, status: "OPEN" };
   });
 }
 

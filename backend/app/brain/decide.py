@@ -79,9 +79,11 @@ def decide(
     if remaining is None:
         remaining = hold.get("amount_inr", 0) - hold.get("spent_inr", 0)
     if total > remaining:
-        return result("ask_family", "OVER_BUDGET", "The order exceeds the remaining weekly payment hold.")
+        return result("ask_family", "OVER_BUDGET",
+                      f"₹{total:.0f} is more than the ₹{remaining:.0f} left in this week's budget.")
     if total > household.get("auto_limit_inr", 0) and not approved:
-        return result("ask_family", "OVER_LIMIT", "The order exceeds the family's automatic ordering limit.")
+        return result("ask_family", "OVER_LIMIT",
+                      f"₹{total:.0f} is over the ₹{household.get('auto_limit_inr', 0):.0f} auto-order limit.")
 
     pantry_by_id = {item.item_id: item for item in pantry}
     if not approved and any(
@@ -89,4 +91,6 @@ def decide(
         for line in lines
     ):
         return result("ask_family", "LOW_CONFIDENCE", "Stock levels for one or more items need confirmation.")
-    return result("auto", "OK", f"The order total is ₹{total:.0f} and is within the approved limits.")
+    if approved and total > household.get("auto_limit_inr", 0):
+        return result("auto", "OK", f"₹{total:.0f} is over the auto-order limit, and the family approved it.")
+    return result("auto", "OK", f"₹{total:.0f} is within the auto-order limit and this week's budget.")

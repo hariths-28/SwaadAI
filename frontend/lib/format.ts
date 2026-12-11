@@ -57,6 +57,11 @@ export function stockLevel(daysLeft: number): StockLevel {
   return "out";
 }
 
+/** 0.04999999999999999 -> "0.05", 2 -> "2", 0.125 -> "0.13". */
+export function formatQty(value: number): string {
+  return String(Math.round(value * 100) / 100);
+}
+
 export function formatDaysLeft(daysLeft: number): string {
   if (daysLeft >= 90) return "—";
   if (daysLeft < 0.5) return "<1 day";

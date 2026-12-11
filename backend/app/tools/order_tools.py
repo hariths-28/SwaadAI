@@ -62,8 +62,15 @@ def check_pincode(ctx: ToolContext) -> dict:
 
 
 def evaluate_order(ctx: ToolContext, draft_id: int) -> dict:
-    _, decision, _ = _evaluate(draft_id, ctx)
-    return {"ok": True, **decision.model_dump()}
+    draft, decision, catalog = _evaluate(draft_id, ctx)
+    result = {"ok": True, **decision.model_dump()}
+    if decision.reason_code == "OUT_OF_STOCK":
+        # Name the items, so the agent knows what to look up with find_substitute.
+        result["out_of_stock_item_ids"] = [
+            line.item_id for line in draft.lines
+            if not (catalog.get(line.item_id) or {}).get("in_stock", True)
+        ]
+    return result
 
 
 def search_catalog(_ctx: ToolContext, query: str) -> dict:
@@ -303,6 +310,7 @@ def place_order(ctx: ToolContext, draft_id: int) -> dict:
         shop_result["shop_order_id"],
         waybill=shipment["waybill"],
         shipment_status=shipment["status"],
+        decision_reason=decision.reason_text,
     )
     result = {
         "ok": True,

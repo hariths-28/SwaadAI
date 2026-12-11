@@ -92,7 +92,7 @@ def request_family_approval(ctx: ToolContext, draft_id: int, message: str) -> di
     repo.set_order_status(
         draft_id,
         "PENDING_APPROVAL",
-        decision_reason=decision.reason_code,
+        decision_reason=decision.reason_text,
     )
     _schedule_expiry(escalation_id)
     channels = ["app"]

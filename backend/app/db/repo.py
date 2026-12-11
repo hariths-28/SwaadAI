@@ -259,7 +259,7 @@ def advance_pantry(today: str | None = None, hid: int = 1) -> int:
                 days_left=row.qty / row.daily_use if row.daily_use > 0 else 99,
             )
             updated = daily_decay([item], days)[0]
-            row.qty = updated.qty
+            row.qty = round(updated.qty, 4)
             row.confidence = updated.confidence
             session.add(row)
             session.add(UsageEvent(
@@ -404,7 +404,7 @@ def save_pantry(items: list[PantryItem], source: str, hid: int = 1) -> None:
                             )
                 elif source != "cook":
                     daily_use = item.daily_use
-                row.qty = item.qty
+                row.qty = round(item.qty, 4)
                 row.unit = item.unit
                 row.daily_use = daily_use
                 row.confidence = item.confidence
@@ -701,8 +701,11 @@ def record_order_placement(
     shop_order_id: str,
     waybill: str | None = None,
     shipment_status: str | None = None,
+    decision_reason: str | None = None,
 ) -> dict:
-    """Atomically mark an order placed and debit its authorized payment hold."""
+    """Atomically mark an order placed and debit its authorized payment hold.
+
+    decision_reason is the sentence shown to the family ("because ..."); the old fixed "OK" is the fallback."""
     with get_session() as session:
         order = session.get(Order, order_id)
         if order is None:
@@ -730,7 +733,7 @@ def record_order_placement(
         order.shop_order_id = shop_order_id
         order.waybill = waybill
         order.shipment_status = shipment_status
-        order.decision_reason = "OK"
+        order.decision_reason = decision_reason or "OK"
         session.add(hold)
         session.add(order)
         session.commit()
