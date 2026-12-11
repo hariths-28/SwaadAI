@@ -1,0 +1,75 @@
+@import "tailwindcss";
+
+/* Design tokens, sampled from the Figma file "design swaad.ai". */
+@theme {
+  --color-bg: #442022;
+  --color-surface: rgb(255 255 255 / 0.1);
+  --color-surface-strong: rgb(255 255 255 / 0.16);
+  --color-inset: rgb(40 12 14 / 0.28);
+  --color-line: rgb(204 142 142 / 0.38);
+  --color-ink: #f6dcd6;
+  --color-ink-2: rgb(246 220 214 / 0.68);
+  --color-ink-3: rgb(246 220 214 / 0.46);
+  --color-rose: #f3bcc4;
+  --color-cream: #dcc3b6;
+  --color-cream-ink: #442022;
+  --color-ok: #5c815b;
+  --color-ok-soft: #9fcf9a;
+  --color-amber: #e5ac60;
+  --color-bad: #da4a49;
+  --color-bad-soft: #ff9d9a;
+  --color-call: #8ec9c0;
+
+  --font-sans: var(--font-dm-sans), var(--font-noto-deva), system-ui, sans-serif;
+  --font-display: var(--font-abhaya), var(--font-noto-deva), serif;
+  --font-brand: var(--font-berkshire), serif;
+  --font-hindi: var(--font-noto-deva), var(--font-dm-sans), sans-serif;
+  --font-mono: var(--font-dm-mono), ui-monospace, monospace;
+
+  --radius-card: 28px;
+  --radius-tile: 18px;
+}
+
+html {
+  color-scheme: dark;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Lotus wallpaper from the design, tinted wine so cards stay readable. */
+body {
+  min-height: 100dvh;
+  background-color: var(--color-bg);
+  background-image:
+    linear-gradient(rgb(40 12 14 / 0.75), rgb(40 12 14 / 0.75)),
+    url("/lotus.webp");
+  background-size: auto, 400px auto;
+  background-attachment: fixed;
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-size: 16px;
+  -webkit-font-smoothing: antialiased;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-rose);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@keyframes ring-pulse {
+  0% { box-shadow: 0 0 0 0 rgb(220 195 182 / 0.55); }
+  100% { box-shadow: 0 0 0 28px rgb(220 195 182 / 0); }
+}
+.animate-ring { animation: ring-pulse 1.4s ease-out infinite; }
+
+@keyframes rise-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+.animate-rise { animation: rise-in 0.25s ease-out both; }
