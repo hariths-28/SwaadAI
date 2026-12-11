@@ -528,3 +528,65 @@ def test_cook_phone_can_decline(world):
     phone = Phone(TestClient(app), ask=lambda _: "d", say=lambda *_: None, poll_s=0)
     assert phone.take_call(phone.wait_for_ring(timeout_s=1)) is None
     assert world.summaries[0].status == "MISSED"
+
+
+# ---------------------------------------------------------------- fast turns: record_stock decides what's next
+
+def test_record_stock_returns_the_next_question(world):
+    call_id = ring()
+    world.script = [GREET]
+    call_agent.answer(call_id)
+    store.add_turn(call_id, "cook", "dal khatam, atta thoda sa hai")
+    result = call_tools.record_stock(world.ctx, "dal khatam, atta thoda sa hai")
+    assert result["next"]["ask_about"]["item_id"] == "potato"          # atta was reported, potato still unsure
+    assert result["next"]["say"] == "दीदी, आलू कितना बचा है?"
+    assert store.get_call(call_id).questions_asked == 1
+
+
+def test_step_by_step_tools_agree_with_record_stock_in_the_same_turn(world):
+    # The mock AI (and a model that ignores `next`) still calls get_uncertain_items and offer_menus:
+    # same answer, and no second question is counted.
+    call_id = ring()
+    world.script = [GREET]
+    call_agent.answer(call_id)
+    store.add_turn(call_id, "cook", "dal khatam")
+    first = call_tools.record_stock(world.ctx, "dal khatam")["next"]["ask_about"]
+    assert call_tools.get_uncertain_items(world.ctx)["items"] == [first]
+    assert store.get_call(call_id).questions_asked == 1
+
+
+def test_record_stock_offers_menus_when_nothing_is_left_to_ask(world):
+    call_id = ring()
+    world.script = [GREET]
+    call_agent.answer(call_id)
+    store.add_turn(call_id, "cook", "dal khatam, atta khatam, aloo khatam")
+    nxt = call_tools.record_stock(world.ctx, "dal khatam, atta khatam, aloo khatam")["next"]
+    assert [m["index"] for m in nxt["offer_menus"]] == [1, 2, 3] and nxt["say"].startswith("आज के लिए तीन विकल्प")
+    assert len(store.get_call(call_id).menus_json) == 3
+    menus = call_tools.offer_menus(world.ctx)["menus"]                  # same turn: the same menus, not re-planned
+    assert [m["main_hi"] for m in menus] == [m["main_hi"] for m in nxt["offer_menus"]]
+
+
+def test_next_question_moves_on_in_the_following_turn(world):
+    call_id = ring()
+    world.script = [GREET]
+    call_agent.answer(call_id)
+    store.add_turn(call_id, "cook", "dal khatam")
+    call_tools.record_stock(world.ctx, "dal khatam")                    # asks about atta (least sure)
+    call_tools.say(world.ctx, "दीदी, आटा कितना बचा है?")
+    store.add_turn(call_id, "cook", "ek kilo hoga")
+    nxt = call_tools.record_stock(world.ctx, "ek kilo hoga")["next"]    # atta answered; next is potato
+    assert nxt["ask_about"]["item_id"] == "potato" and store.get_call(call_id).questions_asked == 2
+
+
+def test_goodbye_always_names_the_recorded_dish(world):
+    # The model may call record_menu_choice and end_call in one step; if it guessed the wrong dish,
+    # the cook still hears the one that was recorded.
+    call_id = ring()
+    world.script = [GREET]
+    call_agent.answer(call_id)
+    call_tools.offer_menus(world.ctx)
+    call_tools.record_menu_choice(world.ctx, "doosra wala")                 # menu 2 = rajma
+    call_tools.end_call(world.ctx, "ठीक है, आज आलू गोभी बनेगा। धन्यवाद दीदी।")  # wrong dish
+    last = store.get_turns(call_id)[-1].text
+    assert "राजमा" in last and "आलू गोभी" not in last

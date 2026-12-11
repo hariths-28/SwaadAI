@@ -73,7 +73,7 @@ def create_call(root_run_id: int, focus_item_ids: list[str], note_for_cook: str 
     """A call that rings now, or (ring_in_s > 0) a SCHEDULED retry that starts ringing later."""
     attempt = min(store.count_calls_on(today) + 1, MAX_CALLS_PER_DAY)
     ringing = ring_in_s <= 0
-    token = store.now_precise() if ringing else None
+    token = store.now_precise()          # also a unique id for this call; _start_ringing sets a fresh one
     call = store.create_call(root_run_id=root_run_id, date=today, status="RINGING" if ringing else "SCHEDULED",
                              attempt=attempt, focus_items=list(focus_item_ids), note_for_cook=note_for_cook,
                              started_at=token)
